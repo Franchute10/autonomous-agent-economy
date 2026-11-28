@@ -18,7 +18,9 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
         pass
 
     async def unexpected_fetch(*args, **kwargs):
-        raise AssertionError("Una respuesta sin token no debe consultar servicios externos")
+        raise AssertionError(
+            "Una respuesta sin token no debe consultar servicios externos"
+        )
 
     fake_workers = ModuleType("workers")
     fake_workers.Response = FakeResponse
@@ -64,6 +66,8 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
     assert memberships.status == 401
     assert memberships.headers["access-control-allow-origin"] == origin
 
-    preflight = asyncio.run(request("OPTIONS", "/api/v1/public-config", {"Origin": origin}))
+    preflight = asyncio.run(
+        request("OPTIONS", "/api/v1/public-config", {"Origin": origin})
+    )
     assert preflight.status == 204
     assert preflight.headers["access-control-allow-origin"] == origin
