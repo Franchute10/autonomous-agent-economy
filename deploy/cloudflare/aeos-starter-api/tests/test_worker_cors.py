@@ -1,0 +1,69 @@
+import asyncio
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+
+def test_worker_applies_cors_to_get_responses_and_preflight(
+    monkeypatch,
+) -> None:
+    class FakeResponse:
+        def __init__(self, body, status=200, headers=None):
+            self.body = body
+            self.status = status
+            self.headers = dict(headers or {})
+
+    class FakeWorkerEntrypoint:
+        pass
+
+    async def unexpected_fetch(*args, **kwargs):
+        raise AssertionError("Una respuesta sin token no debe consultar servicios externos")
+
+    fake_workers = ModuleType("workers")
+    fake_workers.Response = FakeResponse
+    fake_workers.WorkerEntrypoint = FakeWorkerEntrypoint
+    fake_workers.fetch = unexpected_fetch
+    monkeypatch.setitem(sys.modules, "workers", fake_workers)
+
+    spec = importlib.util.spec_from_file_location(
+        "_aeos_worker_cors_test", Path("src/worker.py")
+    )
+    assert spec is not None and spec.loader is not None
+    worker_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker_module)
+
+    worker = worker_module.Default()
+    worker.env = SimpleNamespace(
+        SUPABASE_URL="https://testproject.supabase.co",
+        SUPABASE_PUBLISHABLE_KEY="sb_publishable_test",
+    )
+    origin = "https://test-run.aeos-starter-preview.pages.dev"
+
+    async def request(method: str, path: str, headers: dict[str, str]):
+        class FakeRequest:
+            url = "https://aeos-starter-api.example" + path
+
+            def __init__(self):
+                self.method = method
+                self.headers = headers
+
+        return await worker.fetch(FakeRequest())
+
+    config = asyncio.run(request("GET", "/api/v1/public-config", {"Origin": origin}))
+    assert config.status == 200
+    assert config.headers["access-control-allow-origin"] == origin
+
+    identity = asyncio.run(request("GET", "/api/v1/me", {"Origin": origin}))
+    assert identity.status == 401
+    assert identity.headers["access-control-allow-origin"] == origin
+
+    memberships = asyncio.run(
+        request("GET", "/api/v1/organizations", {"Origin": origin})
+    )
+    assert memberships.status == 401
+    assert memberships.headers["access-control-allow-origin"] == origin
+
+    preflight = asyncio.run(request("OPTIONS", "/api/v1/public-config", {"Origin": origin}))
+    assert preflight.status == 204
+    assert preflight.headers["access-control-allow-origin"] == origin
