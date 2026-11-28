@@ -53,9 +53,7 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
         return await worker.fetch(FakeRequest())
 
     # Cloudflare's live request exposed lowercase header names to this adapter.
-    config = asyncio.run(
-        request("GET", "/api/v1/public-config", {"origin": origin})
-    )
+    config = asyncio.run(request("GET", "/api/v1/public-config", {"origin": origin}))
     assert config.status == 200
     assert config.headers["access-control-allow-origin"] == origin
 
