@@ -16,9 +16,15 @@ Cloudflare Workers is the intended runtime for AEOS Starter. The Python Worker e
 
 ## Deployment status
 
-Production remains on version 6. Version 8 is an uploaded candidate for preview testing only and has not received production traffic. Its Version URL uses the Worker's production bindings, including the dedicated `aeos-starter` Supabase project. No production secrets were changed.
+Production remains on version 6. Version 9 (`ba8fedcc-287a-4f82-9dee-796fe8d8c08e`) is available through its Version URL for preview testing and is not receiving production traffic. Its Version URL uses the Worker's production bindings, including the dedicated `aeos-starter` Supabase project. No secret values were read or changed.
 
-The public configuration and unauthenticated gates have been observed at the Version URL. A valid user session, database request from the Worker, signup email confirmation, and end-to-end organization creation still require live verification. Do not treat unit tests or a successful version upload as live authentication proof.
+Live checks for version 9 from the Pages preview origin: `GET /api/v1/public-config` returns 200 with the exact `Access-Control-Allow-Origin`; preflight `OPTIONS /api/v1/me` returns 204 with CORS; unauthenticated `GET /api/v1/me` returns 401 with CORS. The fix reads lower-case header names exposed by the Python Worker adapter.
+
+A valid user session, database request from the Worker, signup email confirmation, and end-to-end organization creation still require live verification. Do not treat unit tests or a successful version upload as live authentication proof.
+
+## Deployment safety
+
+An upload to the Worker script endpoint can create and immediately activate a deployment. Before any candidate upload, check the Cloudflare API operation being used and verify the resulting deployment percentages. Treat a version URL as a test surface, not an isolated environment: it shares production bindings.
 
 ## Local checks
 
