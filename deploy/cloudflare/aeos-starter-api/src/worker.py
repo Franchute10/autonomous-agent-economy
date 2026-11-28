@@ -19,6 +19,15 @@ CORS_PATHS = {
 }
 
 
+def _header(request, name, default=None):
+    """Read headers from both case-insensitive Headers and lowercase mappings."""
+    for candidate in dict.fromkeys((name, name.lower(), name.title())):
+        value = request.headers.get(candidate)
+        if value is not None:
+            return value
+    return default
+
+
 async def request_user(url, key, token):
     response = await asyncio.wait_for(
         fetch(
@@ -54,7 +63,7 @@ async def request_database(url, method, key, token, payload):
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlsplit(request.url).path
-        origin = request.headers.get("Origin")
+        origin = _header(request, "Origin")
         allowed_cors = cors_headers(origin)
 
         if request.method == "OPTIONS":
@@ -72,7 +81,7 @@ class Default(WorkerEntrypoint):
             )
         elif request.method == "GET" and path == "/api/v1/me":
             status, payload = await verify_identity(
-                request.headers.get("Authorization"),
+                _header(request, "Authorization"),
                 supabase_url,
                 publishable_key,
                 request_user,
@@ -80,12 +89,12 @@ class Default(WorkerEntrypoint):
         elif path == "/api/v1/organizations":
             raw_body = None
             if request.method == "POST":
-                content_type = request.headers.get("Content-Type", "")
+                content_type = _header(request, "Content-Type", "")
                 if not content_type.lower().startswith("application/json"):
                     return self._response(
                         415, {"error": "json_required"}, response_cors
                     )
-                content_length = request.headers.get("Content-Length")
+                content_length = _header(request, "Content-Length")
                 if content_length is not None:
                     try:
                         if int(content_length) > MAX_ORGANIZATION_BODY_BYTES:
@@ -105,8 +114,8 @@ class Default(WorkerEntrypoint):
             status, payload = await organizations(
                 request.method,
                 raw_body,
-                request.headers.get("Idempotency-Key"),
-                request.headers.get("Authorization"),
+                _header(request, "Idempotency-Key"),
+                _header(request, "Authorization"),
                 supabase_url,
                 publishable_key,
                 request_user,

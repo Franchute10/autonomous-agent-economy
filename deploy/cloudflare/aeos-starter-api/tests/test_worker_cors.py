@@ -40,7 +40,7 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
         SUPABASE_URL="https://testproject.supabase.co",
         SUPABASE_PUBLISHABLE_KEY="sb_publishable_test",
     )
-    origin = "https://test-run.aeos-starter-preview.pages.dev"
+    origin = "https://3cb7544f.aeos-starter-preview.pages.dev"
 
     async def request(method: str, path: str, headers: dict[str, str]):
         class FakeRequest:
@@ -52,22 +52,25 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
 
         return await worker.fetch(FakeRequest())
 
-    config = asyncio.run(request("GET", "/api/v1/public-config", {"Origin": origin}))
+    # Cloudflare's live request exposed lowercase header names to this adapter.
+    config = asyncio.run(
+        request("GET", "/api/v1/public-config", {"origin": origin})
+    )
     assert config.status == 200
     assert config.headers["access-control-allow-origin"] == origin
 
-    identity = asyncio.run(request("GET", "/api/v1/me", {"Origin": origin}))
+    identity = asyncio.run(request("GET", "/api/v1/me", {"origin": origin}))
     assert identity.status == 401
     assert identity.headers["access-control-allow-origin"] == origin
 
     memberships = asyncio.run(
-        request("GET", "/api/v1/organizations", {"Origin": origin})
+        request("GET", "/api/v1/organizations", {"origin": origin})
     )
     assert memberships.status == 401
     assert memberships.headers["access-control-allow-origin"] == origin
 
     preflight = asyncio.run(
-        request("OPTIONS", "/api/v1/public-config", {"Origin": origin})
+        request("OPTIONS", "/api/v1/public-config", {"origin": origin})
     )
     assert preflight.status == 204
     assert preflight.headers["access-control-allow-origin"] == origin
