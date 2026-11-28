@@ -25,4 +25,5 @@ def test_preview_has_auth_org_forms_and_secure_headers() -> None:
     assert "<style" not in html
     assert "window.AEOS_API_BASE" in config
     assert "window.AEOS_API_BASE ||" in script
+    assert "https://ba8fedcc-aeos-starter-api.frank-2e.workers.dev" in script
     assert "https://*.workers.dev" not in headers
