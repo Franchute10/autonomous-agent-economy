@@ -34,7 +34,6 @@ async def request_user(url, key, token):
             url,
             method="GET",
             headers={"apikey": key, "Authorization": "Bearer " + token},
-            redirect="error",
         ),
         timeout=8,
     )
@@ -47,7 +46,7 @@ async def request_database(url, method, key, token, payload):
         "Authorization": "Bearer " + token,
         "accept": "application/json",
     }
-    options = {"method": method, "headers": headers, "redirect": "error"}
+    options = {"method": method, "headers": headers}
     if payload is not None:
         headers["content-type"] = "application/json"
         options["body"] = json.dumps(payload, separators=(",", ":"))
