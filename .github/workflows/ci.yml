@@ -31,6 +31,63 @@ jobs:
       - name: Worker adapter tests
         working-directory: deploy/cloudflare/aeos-starter-api
         run: python -m pytest
+      - name: Candidate Worker CORS smoke test
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 56
+        env:
+          CANDIDATE_API: https://78c0848d-aeos-starter-api.frank-2e.workers.dev
+          PREVIEW_ORIGIN: https://ci-check.aeos-starter-preview.pages.dev
+        run: |
+          python - <<'PY'
+          import os
+          import urllib.error
+          import urllib.request
+
+          api = os.environ["CANDIDATE_API"]
+          origin = os.environ["PREVIEW_ORIGIN"]
+
+          def request(path: str, method: str, headers: dict[str, str]) -> tuple[int, object]:
+              req = urllib.request.Request(api + path, method=method, headers=headers)
+              try:
+                  response = urllib.request.urlopen(req, timeout=15)
+              except urllib.error.HTTPError as error:
+                  response = error
+              return response.status, response.headers
+
+          status, headers = request(
+              "/api/v1/public-config",
+              "GET",
+              {"Origin": origin, "Accept": "application/json"},
+          )
+          assert status == 200, f"public config status={status}"
+          assert headers.get("Access-Control-Allow-Origin") == origin, (
+              "public config GET is missing the expected CORS origin"
+          )
+
+          status, headers = request(
+              "/api/v1/public-config",
+              "OPTIONS",
+              {
+                  "Origin": origin,
+                  "Access-Control-Request-Method": "GET",
+                  "Access-Control-Request-Headers": "accept",
+              },
+          )
+          assert status == 204, f"public config preflight status={status}"
+          assert headers.get("Access-Control-Allow-Origin") == origin, (
+              "public config preflight is missing the expected CORS origin"
+          )
+
+          status, headers = request(
+              "/api/v1/me",
+              "GET",
+              {"Origin": origin, "Accept": "application/json"},
+          )
+          assert status == 401, f"unauthenticated identity status={status}"
+          assert headers.get("Access-Control-Allow-Origin") == origin, (
+              "unauthenticated identity GET is missing the expected CORS origin"
+          )
+          print("Candidate Worker CORS smoke test passed.")
+          PY
       - name: Set up uv for Python Worker packaging
         uses: astral-sh/setup-uv@v6
         with:
