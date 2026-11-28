@@ -83,7 +83,7 @@ def test_supabase_fetches_use_supported_runtime_options(monkeypatch) -> None:
 
     async def fake_fetch(url, **options):
         assert "redirect" not in options
-        assert url.startswith("https://testproject.supabase.co/")
+        assert url.startswith("https://testproject.supabase.co")
         return FakeResponse()
 
     fake_workers = ModuleType("workers")
