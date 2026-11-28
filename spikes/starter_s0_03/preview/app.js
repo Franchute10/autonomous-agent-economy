@@ -110,8 +110,8 @@ async function handleAuth(form, mode) {
     }
     const token = result.data && result.data.access_token;
     if (!token) {
-      setStatus("Cuenta creada. Confirma tu correo y luego ingresa.");
       setAuthMode("login");
+      setStatus("Cuenta creada. Confirma tu correo y luego ingresa.");
       return;
     }
     sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
