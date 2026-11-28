@@ -72,6 +72,8 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
     )
     assert preflight.status == 204
     assert preflight.headers["access-control-allow-origin"] == origin
+
+
 def test_supabase_fetches_use_supported_runtime_options(monkeypatch) -> None:
     class FakeResponse:
         status = 200
