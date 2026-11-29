@@ -100,3 +100,21 @@ La primera prueba SQL detectó referencia ambigua a `organization_id` en `ON CON
 | Documentos/Storage | NOT IMPLEMENTED | Cuotas y egress del plan Free por confirmar; no hay bucket ni políticas nuevas. |
 
 La captura del propietario es evidencia de interfaz/operación, no sustituye a los tests de RLS. La base actual ya contiene una organización de prueba visible para el propietario; no se modificó ni se usa como fixture.
+
+
+## 2026-11-29 — continuidad MVP, perfil y preview
+
+| Check | Resultado | Alcance / límite |
+|---|---|---|
+| PR #56 S1-02 | MERGED | Integrado en `main` como `bfe61f8b7de04eee3d1477b5d05e84857abed796`; GitHub Actions pasó en ese commit. |
+| PR #57 perfil de negocio | OPEN / DRAFT | Base `main` en `bfe61f8b7de04eee3d1477b5d05e84857abed796`; head `3e8cf9cdc816a02bf7565d17989465255a120b7e`. No fusionar hasta revisar el preview actualizado y su CI final. |
+| Perfil: pruebas locales | PASS reportado en el PR | 598 passed, 7 skipped; Worker 27 passed; contratos preview/migración 3 passed; Ruff, formato, Mypy, sintaxis JS y diff check PASS. |
+| Perfil: PostgreSQL/RLS | PASS transaccional reportado | Migración aplicada en el proyecto AEOS Starter Free; owner escribe, viewer solo lee, aislamiento entre tenants. Registros de prueba revertidos y conteos previos restaurados. No es una sesión de browser conectada a la nueva pantalla. |
+| Autenticación y organización | PASS — captura del propietario | Preview mostró sesión iniciada, organización de prueba y rol owner. No exponer nombre de organización, correo, UID ni tokens en este ledger. |
+| Cloudflare Pages: control de ramas | PASS — configuración verificada | Preview personalizado guardado e incluye únicamente `feat/starter-business-profile`; rama de producción existente conservada y auto despliegue de producción deshabilitado. La regla se reabrió y verificó en el panel. |
+| Cloudflare Pages: integración/build del PR #57 | BLOCKED | La vista de despliegues todavía informa que Git está desconectado y las implementaciones automáticas están en pausa. No se generó un preview del head #57; por ello la nueva pantalla de perfil aún no tiene verificación visual remota. |
+| Worker / tráfico productivo | SIN CAMBIOS | No se publicó una versión nueva ni se cambió el tráfico. Sin inferencia, acciones externas ni uso de datos de clientes. |
+| Vercel | ERROR no bloqueante para Pages | El proyecto configurado como Python detectó `src/app.py` sin export `app`, `application` o `handler`. Vercel no es el runtime del Worker Cloudflare; su fallo no demuestra que el Worker o Pages hayan fallado. No usarlo como evidencia de despliegue AEOS. |
+| Costos | USD 0 incremental | Se mantuvo el presupuesto aprobado; no se habilitaron planes o servicios pagos. |
+
+**Siguiente paso:** restablecer el evento de integración Git de Cloudflare Pages sin habilitar despliegues de producción; obtener un preview del head #57; validar carga de perfil, guardado owner, lectura viewer y aislamiento tenant. Mantener PR #57 en Draft hasta contar con la verificación. Si no se puede recuperar el webhook desde los permisos actuales, registrar el bloqueo y usar un método de publicación estática que no altere producción ni envíe credenciales al repositorio.
