@@ -25,8 +25,9 @@ def test_preview_has_auth_org_forms_and_secure_headers() -> None:
     assert "<style" not in html
     assert "window.AEOS_API_BASE" in config
     assert "window.AEOS_API_BASE ||" in script
-    assert "https://ba8fedcc-aeos-starter-api.frank-2e.workers.dev" in script
-    assert "https://ba8fedcc-aeos-starter-api.frank-2e.workers.dev" in headers
+    assert "https://3d8019ef-aeos-starter-api.frank-2e.workers.dev" in script
+    assert "https://3d8019ef-aeos-starter-api.frank-2e.workers.dev" in config
+    assert "https://3d8019ef-aeos-starter-api.frank-2e.workers.dev" in headers
     assert 'setAuthMode("login");' in script
     assert "Cuenta creada. Confirma tu correo y luego ingresa." in script
     assert "https://*.workers.dev" not in headers
