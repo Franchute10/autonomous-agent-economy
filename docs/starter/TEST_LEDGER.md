@@ -125,3 +125,8 @@ La captura del propietario es evidencia de interfaz/operación, no sustituye a l
 La actualización anterior del ledger quedó en `0eb3880c28f10d2aa60fba1736560a247ebe2bd5`; el PR #57 apunta ahora a ese head y GitHub Actions CI run #577 concluyó PASS.
 
 La API de Cloudflare mantiene fuente GitHub y la regla personalizada de preview `feat/starter-business-profile`, con producción deshabilitada. Sin embargo, el panel de despliegues aún presenta el aviso de Git desconectado y pausa; el inventario de deployments no contiene un build de este commit. Se conserva el estado BLOCKED para el preview, pese a la configuración guardada. No hay prueba visual del perfil ni activación del tráfico de producción.
+
+
+### Adenda — integración Git reconectada
+
+Cloudflare Pages aceptó la reconexión de la fuente GitHub al mismo repositorio. La configuración confirmada mantiene deshabilitado el despliegue de producción y permite preview personalizado únicamente para `feat/starter-business-profile`; comentarios automáticos del PR siguen deshabilitados. Se registra la reconexión, pero todavía no se declara un deployment hasta comprobar un build cuyo commit coincida con el head actual.
