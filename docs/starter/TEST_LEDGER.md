@@ -118,3 +118,10 @@ La captura del propietario es evidencia de interfaz/operación, no sustituye a l
 | Costos | USD 0 incremental | Se mantuvo el presupuesto aprobado; no se habilitaron planes o servicios pagos. |
 
 **Siguiente paso:** restablecer el evento de integración Git de Cloudflare Pages sin habilitar despliegues de producción; obtener un preview del head #57; validar carga de perfil, guardado owner, lectura viewer y aislamiento tenant. Mantener PR #57 en Draft hasta contar con la verificación. Si no se puede recuperar el webhook desde los permisos actuales, registrar el bloqueo y usar un método de publicación estática que no altere producción ni envíe credenciales al repositorio.
+
+
+### Adenda — ejecución de CI y verificación de Pages
+
+La actualización anterior del ledger quedó en `0eb3880c28f10d2aa60fba1736560a247ebe2bd5`; el PR #57 apunta ahora a ese head y GitHub Actions CI run #577 concluyó PASS.
+
+La API de Cloudflare mantiene fuente GitHub y la regla personalizada de preview `feat/starter-business-profile`, con producción deshabilitada. Sin embargo, el panel de despliegues aún presenta el aviso de Git desconectado y pausa; el inventario de deployments no contiene un build de este commit. Se conserva el estado BLOCKED para el preview, pese a la configuración guardada. No hay prueba visual del perfil ni activación del tráfico de producción.
