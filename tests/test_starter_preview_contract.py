@@ -12,6 +12,8 @@ def test_preview_has_auth_org_forms_and_secure_headers() -> None:
     assert 'id="login-form"' in html
     assert 'id="signup-form"' in html
     assert 'id="organization-form"' in html
+    assert 'id="profile-form"' in html
+    assert 'id="profile-panel"' in html
     assert "sessionStorage" in script
     assert "localStorage" not in script
     assert "console.log" not in script
@@ -32,4 +34,8 @@ def test_preview_has_auth_org_forms_and_secure_headers() -> None:
     assert "https://3d8019ef-aeos-starter-api.frank-2e.workers.dev" in headers
     assert 'setAuthMode("login");' in script
     assert "Cuenta creada. Confirma tu correo y luego ingresa." in script
+    assert "/profile" in script
+    assert 'method: "PUT"' in script
+    assert '"Abrir perfil"' in script
+    assert "organization_profiles" not in script
     assert "https://*.workers.dev" not in headers
