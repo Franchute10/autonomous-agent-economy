@@ -130,3 +130,10 @@ La API de Cloudflare mantiene fuente GitHub y la regla personalizada de preview 
 ### Adenda — integración Git reconectada
 
 Cloudflare Pages aceptó la reconexión de la fuente GitHub al mismo repositorio. La configuración confirmada mantiene deshabilitado el despliegue de producción y permite preview personalizado únicamente para `feat/starter-business-profile`; comentarios automáticos del PR siguen deshabilitados. Se registra la reconexión, pero todavía no se declara un deployment hasta comprobar un build cuyo commit coincida con el head actual.
+
+
+### Adenda — GitHub App y reconexión de Pages
+
+El propietario autorizó agregar únicamente `Franchute10/autonomous-agent-economy` a la instalación existente de Cloudflare Workers and Pages. Se conservó el repositorio Lumen previamente seleccionado. La instalación muestra para Cloudflare acceso de lectura a metadata y lectura/escritura de administración, checks, código, deployments y PRs en los repositorios seleccionados.
+
+Tras el permiso, se reconectó la fuente GitHub de Pages al mismo proyecto y repo. La configuración leída confirma `production_deployments_enabled=false` y `preview_deployment_setting=custom` con solo `feat/starter-business-profile`. No se cambió la rama de producción. El nuevo commit de este ledger servirá como evento de activación; el preview queda pendiente hasta confirmar un deployment exitoso con el SHA correcto.
