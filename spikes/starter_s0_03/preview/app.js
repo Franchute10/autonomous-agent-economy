@@ -102,7 +102,10 @@ async function handleAuth(form, mode) {
   setBusy(form, true);
   setStatus(mode === "signup" ? "Creando tu cuenta…" : "Validando tu acceso…");
   try {
-    const path = mode === "signup" ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password";
+    const redirect = "?redirect_to=" + encodeURIComponent(window.location.origin);
+    const path = mode === "signup"
+      ? "/auth/v1/signup" + redirect
+      : "/auth/v1/token?grant_type=password";
     const result = await authRequest(path, { email, password });
     if (!result.response.ok) {
       setStatus("No pudimos completar el acceso. Revisa los datos e inténtalo de nuevo.", "error");
