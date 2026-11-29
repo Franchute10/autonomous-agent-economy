@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from urllib.parse import urlsplit
 
 from workers import Response, WorkerEntrypoint, fetch
@@ -10,8 +11,10 @@ from app import public_config, route
 from auth import verify_identity
 from cors import cors_headers
 from organizations import organizations
+from profiles import MAX_BODY_BYTES as MAX_PROFILE_BODY_BYTES, organization_profile
 
 MAX_ORGANIZATION_BODY_BYTES = 4096
+PROFILE_PATH = re.compile(r"/api/v1/organizations/([0-9a-fA-F-]{36})/profile")
 CORS_PATHS = {
     "/api/v1/public-config",
     "/api/v1/me",
@@ -40,12 +43,14 @@ async def request_user(url, key, token):
     return response.status, await response.json() if response.status == 200 else None
 
 
-async def request_database(url, method, key, token, payload):
+async def request_database(url, method, key, token, payload, extra_headers=None):
     headers = {
         "apikey": key,
         "Authorization": "Bearer " + token,
         "accept": "application/json",
     }
+    if extra_headers:
+        headers.update(extra_headers)
     options = {"method": method, "headers": headers}
     if payload is not None:
         headers["content-type"] = "application/json"
@@ -62,17 +67,18 @@ async def request_database(url, method, key, token, payload):
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlsplit(request.url).path
+        profile_match = PROFILE_PATH.fullmatch(path)
         origin = _header(request, "Origin")
         allowed_cors = cors_headers(origin)
 
         if request.method == "OPTIONS":
-            if path not in CORS_PATHS or not allowed_cors:
+            if (path not in CORS_PATHS and not profile_match) or not allowed_cors:
                 return self._response(403, {"error": "origin_not_allowed"})
             return self._response(204, None, allowed_cors)
 
         supabase_url = getattr(self.env, "SUPABASE_URL", None)
         publishable_key = getattr(self.env, "SUPABASE_PUBLISHABLE_KEY", None)
-        response_cors = allowed_cors if path in CORS_PATHS else {}
+        response_cors = allowed_cors if path in CORS_PATHS or profile_match else {}
 
         if path == "/api/v1/public-config":
             status, payload = public_config(
@@ -114,6 +120,41 @@ class Default(WorkerEntrypoint):
                 request.method,
                 raw_body,
                 _header(request, "Idempotency-Key"),
+                _header(request, "Authorization"),
+                supabase_url,
+                publishable_key,
+                request_user,
+                request_database,
+            )
+        elif profile_match:
+            raw_body = None
+            if request.method == "PUT":
+                content_type = _header(request, "Content-Type", "")
+                if not content_type.lower().startswith("application/json"):
+                    return self._response(
+                        415, {"error": "json_required"}, response_cors
+                    )
+                content_length = _header(request, "Content-Length")
+                if content_length is not None:
+                    try:
+                        if int(content_length) > MAX_PROFILE_BODY_BYTES:
+                            return self._response(
+                                413, {"error": "request_too_large"}, response_cors
+                            )
+                    except ValueError:
+                        return self._response(
+                            400, {"error": "invalid_content_length"}, response_cors
+                        )
+                try:
+                    raw_body = await request.text()
+                except Exception:
+                    return self._response(
+                        400, {"error": "invalid_request"}, response_cors
+                    )
+            status, payload = await organization_profile(
+                request.method,
+                profile_match.group(1),
+                raw_body,
                 _header(request, "Authorization"),
                 supabase_url,
                 publishable_key,

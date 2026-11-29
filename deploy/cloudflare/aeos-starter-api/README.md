@@ -10,8 +10,9 @@ Cloudflare Workers is the intended runtime for AEOS Starter. The Python Worker e
 - `GET /api/v1/me` verifies a bearer token through Supabase Auth and returns the canonical user ID.
 - `GET /api/v1/organizations` lists only memberships returned for the authenticated user.
 - `POST /api/v1/organizations` creates a tenant using an authenticated PostgREST RPC, a UUID idempotency key, and server-derived `auth.uid()`. Client-supplied user or organization IDs are ignored.
+- `GET /api/v1/organizations/{organization_id}/profile` reads a tenant-scoped business profile; `PUT` validates and upserts the profile. PostgreSQL RLS limits reads to members and writes to owners/admins.
 - CORS accepts HTTPS origins only from the dedicated `aeos-starter-preview.pages.dev` project and its deployment subdomains. Requests omit browser credentials.
-- The static preview provides signup, login, organization creation, and organization listing. Access tokens live in tab-scoped `sessionStorage`; no token is persisted in localStorage.
+- The static preview provides signup, login, organization creation/listing, and a business profile editor. Access tokens live in tab-scoped `sessionStorage`; no token is persisted in localStorage.
 - Preview signup writes a user to the dedicated free `aeos-starter` Supabase project. Test only with a synthetic account and a fictitious organization name. Do not use customer data.
 
 ## Deployment status
@@ -42,8 +43,8 @@ Keep Cloudflare Workers and Supabase on their confirmed Free tiers. Do not upgra
 
 ## Next MVP gates
 
-1. Verify a synthetic account signup/login and email confirmation on the dedicated preview.
-2. Verify organization list/create against PostgreSQL RLS using synthetic records.
+1. Verify organization profile read/write with owner and viewer roles, plus cross-tenant denial in PostgreSQL RLS.
+2. Add private document artifacts only after confirming storage quota and strict tenant-scoped Storage RLS policies.
 3. Build durable task and workflow persistence following the AEOS domain state machines.
 4. Add evidence capture, human approvals, audit history, and a Commercial workflow. Do not automatically send external messages.
 5. Add a model adapter only within confirmed free allocations with per-run limits.

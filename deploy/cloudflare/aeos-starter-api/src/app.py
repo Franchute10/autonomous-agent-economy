@@ -48,6 +48,8 @@ def route(method: str, path: str) -> tuple[int, dict[str, object]]:
             "authentication_live_verified": False,
             "organization_onboarding_api_implemented": True,
             "organization_membership_live_verified": False,
+            "organization_profile_api_implemented": True,
+            "organization_profile_live_verified": False,
             "model_inference_enabled": False,
             "agent_execution_enabled": False,
         }
@@ -62,11 +64,13 @@ def route(method: str, path: str) -> tuple[int, dict[str, object]]:
                 "supabase_public_auth_configuration",
                 "supabase_identity_endpoint",
                 "organization_onboarding_api_candidate",
+                "organization_profile_api_candidate",
             ],
             "not_yet_available": [
                 "database_from_worker_verified",
                 "valid_supabase_session_live_verified",
                 "organization_membership_e2e",
+                "organization_profile_rls_e2e",
                 "task_persistence",
                 "workflow_runtime",
                 "agent_invocations",

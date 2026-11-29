@@ -83,3 +83,20 @@ La cuenta Workers Free y la ausencia de método de pago fueron confirmadas por e
 | API real desde Worker / sesión válida | NOT RUN | No hubo deploy de nueva versión ni sesión de usuario; no afirmar auth E2E. | 
 
 La primera prueba SQL detectó referencia ambigua a `organization_id` en `ON CONFLICT`; se agregó y aplicó una migración correctiva usando la constraint primaria explícita. La prueba completa pasó tras la corrección. No se ejecutó inferencia de modelo ni hubo tráfico de producción.
+
+## 2026-11-28 — login de propietario y perfil candidato
+
+| Check | Resultado | Alcance / límite |
+|---|---|---|
+| Login y listado de organizaciones | PASS — evidencia aportada por el propietario | Captura del preview muestra `Sesión iniciada`, organización y rol `owner`. No se infiere de esta captura el signup ni el POST de creación. |
+| Supabase `organizations` / `organization_memberships` | PASS — lectura de esquema y conteos | Una fila en cada tabla al 2026-11-28; no se leyeron campos ni IDs personales. |
+| API perfil + validación de payload | PASS local | `deploy/cloudflare/aeos-starter-api/tests/test_profiles.py`; verifica autenticación, UUID, longitudes, HTTPS, idempotent upsert, respuesta sanitizada y fallos cerrados. No prueba RLS live. |
+| Worker profile route/CORS | PASS local | Adapter tests cubren preflight y request no autenticada; no prueba una sesión profile real desde Cloudflare. |
+| Tests de Worker | PASS local | 27 passed, desde `deploy/cloudflare/aeos-starter-api`. |
+| Tests de contrato del preview/migración | PASS local | 3 passed. |
+| CI, lint y format | PASS local | `ruff check .`; `ruff format --check .`; `mypy` (160 archivos). SHA candidato pendiente de publicar; aún no hay CI remota para el perfil. |
+| Suite principal | PASS local | 598 passed, 7 skipped. |
+| Migración `organization_profiles` | NOT APPLIED | Archivo candidato solamente. Falta aplicar en Supabase, probar políticas owner/admin/viewer y aislamiento de dos tenants, y ejecutar advisors. |
+| Documentos/Storage | NOT IMPLEMENTED | Cuotas y egress del plan Free por confirmar; no hay bucket ni políticas nuevas. |
+
+La captura del propietario es evidencia de interfaz/operación, no sustituye a los tests de RLS. La base actual ya contiene una organización de prueba visible para el propietario; no se modificó ni se usa como fixture.

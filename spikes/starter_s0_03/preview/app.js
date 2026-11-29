@@ -6,11 +6,16 @@ const statusElement = document.getElementById("status");
 const workspaceStatusElement = document.getElementById("workspace-status");
 const authPanel = document.getElementById("auth-panel");
 const workspacePanel = document.getElementById("workspace-panel");
+const profilePanel = document.getElementById("profile-panel");
 const loginForm = document.getElementById("login-form");
 const signupForm = document.getElementById("signup-form");
 const organizationForm = document.getElementById("organization-form");
+const profileForm = document.getElementById("profile-form");
 const organizationList = document.getElementById("organization-list");
+const profileTitle = document.getElementById("profile-title");
+const profileStatus = document.getElementById("profile-status");
 let authConfig = null;
+let selectedOrganization = null;
 
 function setStatus(message, kind) {
   const target = workspacePanel && !workspacePanel.hidden ? workspaceStatusElement : statusElement;
@@ -19,13 +24,14 @@ function setStatus(message, kind) {
 }
 
 function setBusy(form, busy) {
-  for (const control of form.querySelectorAll("button,input")) {
+  for (const control of form.querySelectorAll("button,input,textarea")) {
     control.disabled = busy;
   }
 }
 
 function showAuth(message) {
   workspacePanel.hidden = true;
+  profilePanel.hidden = true;
   authPanel.hidden = false;
   if (message) setStatus(message);
 }
@@ -153,8 +159,61 @@ function renderOrganizations(items) {
     name.textContent = item.name;
     const role = document.createElement("p");
     role.textContent = "Rol: " + item.role;
-    card.append(name, role);
+    const select = document.createElement("button");
+    select.className = "organization-select";
+    select.type = "button";
+    select.textContent = "Abrir perfil";
+    select.addEventListener("click", () => void openProfile(item));
+    card.append(name, role, select);
     organizationList.appendChild(card);
+  }
+}
+
+function showProfileStatus(message, kind) {
+  profileStatus.textContent = message;
+  profileStatus.dataset.kind = kind || "info";
+}
+
+function fillProfile(profile) {
+  const values = profile || {};
+  for (const field of profileForm.elements) {
+    if (field.name) field.value = values[field.name] || "";
+  }
+  if (!values.business_name && selectedOrganization) {
+    profileForm.elements.business_name.value = selectedOrganization.name;
+  }
+}
+
+async function openProfile(organization) {
+  selectedOrganization = organization;
+  profileTitle.textContent = organization.name;
+  profilePanel.hidden = false;
+  organizationList.setAttribute("aria-busy", "true");
+  for (const field of profileForm.elements) field.disabled = true;
+  showProfileStatus("Cargando perfil…");
+  try {
+    const response = await apiRequest(
+      "/api/v1/organizations/" + encodeURIComponent(organization.id) + "/profile",
+      { method: "GET" }
+    );
+    const data = await readJson(response);
+    if (response.status === 401) {
+      sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+      showAuth("La sesión venció. Ingresa nuevamente.");
+      return;
+    }
+    if (!response.ok || !data || !("profile" in data)) {
+      showProfileStatus("No se pudo cargar el perfil. Vuelve a intentarlo.", "error");
+      return;
+    }
+    fillProfile(data.profile);
+    const canEdit = ["owner", "admin"].includes(organization.role);
+    for (const field of profileForm.elements) field.disabled = !canEdit;
+    showProfileStatus(canEdit ? "Perfil cargado." : "Solo lectura: necesitas rol de propietario o administrador para editar.");
+  } catch {
+    showProfileStatus("No se pudo conectar con AEOS. Inténtalo de nuevo.", "error");
+  } finally {
+    organizationList.removeAttribute("aria-busy");
   }
 }
 
@@ -224,7 +283,53 @@ organizationForm.addEventListener("submit", async event => {
 document.getElementById("logout-button").addEventListener("click", () => {
   sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   organizationList.replaceChildren();
+  selectedOrganization = null;
   showAuth("Sesión cerrada en esta pestaña.");
+});
+document.getElementById("profile-back").addEventListener("click", () => {
+  profilePanel.hidden = true;
+  selectedOrganization = null;
+});
+profileForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!selectedOrganization) return;
+  const payload = Object.fromEntries(new FormData(profileForm).entries());
+  for (const key of ["business_name", "industry", "website", "description", "products_services", "target_customer"]) {
+    if (payload[key] === "") payload[key] = null;
+  }
+  const saveButton = profileForm.querySelector('button[type="submit"]');
+  setBusy(profileForm, true);
+  showProfileStatus("Guardando perfil…");
+  try {
+    const response = await apiRequest(
+      "/api/v1/organizations/" + encodeURIComponent(selectedOrganization.id) + "/profile",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }
+    );
+    const data = await readJson(response);
+    if (response.status === 401) {
+      sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+      showAuth("La sesión venció. Ingresa nuevamente.");
+      return;
+    }
+    if (!response.ok || !data || !data.profile) {
+      showProfileStatus(response.status === 403 ? "No tienes permiso para editar este perfil." : "No se pudo guardar el perfil. Revisa los campos e inténtalo de nuevo.", "error");
+      return;
+    }
+    fillProfile(data.profile);
+    showProfileStatus("Perfil guardado.");
+  } catch {
+    showProfileStatus("No se pudo conectar con AEOS. Inténtalo de nuevo.", "error");
+  } finally {
+    setBusy(profileForm, false);
+    if (selectedOrganization && !["owner", "admin"].includes(selectedOrganization.role)) {
+      for (const field of profileForm.elements) field.disabled = true;
+    }
+    if (saveButton) saveButton.disabled = Boolean(selectedOrganization && !["owner", "admin"].includes(selectedOrganization.role));
+  }
 });
 
 async function start() {

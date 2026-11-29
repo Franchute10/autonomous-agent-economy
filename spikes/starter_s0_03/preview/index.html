@@ -66,6 +66,29 @@
       <div id="organization-list" class="organization-list" aria-live="polite"></div>
       <p id="workspace-status" class="status" role="status" aria-live="polite"></p>
     </section>
+    <section id="profile-panel" class="panel" aria-labelledby="profile-title" hidden>
+      <div class="panel-heading">
+        <div><p class="eyebrow">PERFIL EMPRESARIAL</p><h2 id="profile-title">Completa el perfil</h2></div>
+        <button id="profile-back" class="secondary" type="button">Volver a organizaciones</button>
+      </div>
+      <p class="hint">Entorno de prueba: usa información ficticia. Este perfil queda visible solo para miembros autorizados de la organización.</p>
+      <form id="profile-form" class="form profile-form">
+        <label for="profile-business-name">Nombre comercial</label>
+        <input id="profile-business-name" name="business_name" type="text" maxlength="120" autocomplete="organization">
+        <label for="profile-industry">Sector</label>
+        <input id="profile-industry" name="industry" type="text" maxlength="100" placeholder="Ej.: servicios profesionales">
+        <label for="profile-website">Sitio web (HTTPS)</label>
+        <input id="profile-website" name="website" type="url" maxlength="300" placeholder="https://ejemplo.test">
+        <label for="profile-description">Descripción</label>
+        <textarea id="profile-description" name="description" maxlength="2000" rows="4"></textarea>
+        <label for="profile-products">Productos o servicios</label>
+        <textarea id="profile-products" name="products_services" maxlength="2000" rows="4"></textarea>
+        <label for="profile-customer">Cliente objetivo</label>
+        <textarea id="profile-customer" name="target_customer" maxlength="1000" rows="3"></textarea>
+        <button class="primary" type="submit">Guardar perfil</button>
+      </form>
+      <p id="profile-status" class="status" role="status" aria-live="polite"></p>
+    </section>
     <section class="catalog" aria-labelledby="catalog-title">
       <p class="eyebrow">ESTRUCTURA ORGANIZACIONAL</p>
       <h2 id="catalog-title">Departamentos previstos</h2>

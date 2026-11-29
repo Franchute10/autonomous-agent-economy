@@ -73,6 +73,26 @@ def test_worker_applies_cors_to_get_responses_and_preflight(
     assert preflight.status == 204
     assert preflight.headers["access-control-allow-origin"] == origin
 
+    profile_preflight = asyncio.run(
+        request(
+            "OPTIONS",
+            "/api/v1/organizations/01bb0000-0000-4000-8000-000000000002/profile",
+            {"origin": origin},
+        )
+    )
+    assert profile_preflight.status == 204
+    assert profile_preflight.headers["access-control-allow-origin"] == origin
+
+    profile_without_session = asyncio.run(
+        request(
+            "GET",
+            "/api/v1/organizations/01bb0000-0000-4000-8000-000000000002/profile",
+            {"origin": origin},
+        )
+    )
+    assert profile_without_session.status == 401
+    assert profile_without_session.headers["access-control-allow-origin"] == origin
+
 
 def test_supabase_fetches_use_supported_runtime_options(monkeypatch) -> None:
     class FakeResponse:
