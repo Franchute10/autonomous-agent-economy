@@ -44,6 +44,12 @@ def a_html(
         f"<tr><td class='nowrap'>{e(c.dia)}</td><td class='nowrap'>{e(c.formato)}</td><td>{e(c.idea)}</td></tr>"
         for c in plan.calendario
     )
+    mensajes = "".join(
+        f"<div class='card'><div class='kicker'>{e(m.momento)}</div>"
+        f"<p class='muted small'>{e(m.cuando_usar)}</p>"
+        f"<div class='msg'>{e(m.texto).replace(chr(10), '<br>')}</div></div>"
+        for m in plan.mensajes
+    )
     metricas = "".join(f"<li>{e(m)}</li>" for m in plan.metricas)
     ia = (
         " Ideas de contenido personalizadas con IA."
@@ -87,7 +93,7 @@ p,td{{overflow-wrap:anywhere}}
 <h2>Tu plan de 30 días</h2><div class="grid">{semanas}</div>
 <h2>Calendario de contenido</h2>
 <table><thead><tr><th>Cuándo</th><th>Formato</th><th>Idea</th></tr></thead><tbody>{calendario}</tbody></table>
-<h2>Mensaje de bienvenida para WhatsApp</h2><div class="msg">{e(plan.mensaje_whatsapp)}</div>
+<h2>Tus 4 mensajes de WhatsApp</h2><p class="muted">Cópialos y completa lo que está entre corchetes.</p><div class="grid">{mensajes}</div>
 <h2>Qué medir cada semana</h2><ul>{metricas}</ul>
 {cta}
 <footer>Este diagnóstico usa solo lo que se observa en la portada de tu web y lo que nos contaste.{ia} No estima ventas ni garantiza resultados.</footer>

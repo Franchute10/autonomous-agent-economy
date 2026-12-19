@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from aeos.starter.diagnostico.diagnostico import Brecha, Prioridad
+from aeos.starter.diagnostico.mensajes import MensajeWhatsApp, mensajes_para
 from aeos.starter.diagnostico.perfil import Perfil, Rubro
 
 
@@ -28,7 +29,7 @@ class PlanMarketing:
     semanas: tuple[Semana, ...]
     calendario: tuple[Publicacion, ...]
     metricas: tuple[str, ...]
-    mensaje_whatsapp: str
+    mensajes: tuple[MensajeWhatsApp, ...]
     personalizado_con_ia: bool = False
 
 
@@ -66,12 +67,28 @@ _IDEAS: dict[Rubro, tuple[str, ...]] = {
         "Consejo de un maestro de obra con experiencia",
     ),
     Rubro.SALUD: (
-        "Pregunta frecuente de pacientes respondida en 30 s",
+        "Pregunta frecuente de pacientes respondida en 30 s (p. ej., ¿duele una curación?)",
         "Qué esperar en la primera consulta, paso a paso",
         "Presentación del equipo y su especialidad",
         "Caso explicado con permiso del paciente (antes y después si aplica)",
         "Mito común del rubro y la explicación correcta",
         "Cómo agendar por WhatsApp y horarios disponibles",
+    ),
+    Rubro.LOGISTICA: (
+        "Cómo cotizar un envío en 1 mensaje: origen, destino, peso y fecha",
+        "Carga saliendo hoy (foto real de la unidad, sin datos del cliente)",
+        "Qué documentos necesitas para enviar mercadería (guía de remisión)",
+        "Error común al embalar y cómo evitar daños",
+        "Rutas y días fijos de salida a provincia",
+        "Testimonio de un cliente que envía con ustedes cada semana",
+    ),
+    Rubro.COMERCIO: (
+        "Producto más vendido del mes con precio “desde”",
+        "Precio por volumen: cuánto ahorras comprando por caja o docena",
+        "Llegó mercadería nueva (video abriendo la caja)",
+        "Despachos del día a provincia o a distritos",
+        "Cliente revendedor contando por qué te compra",
+        "Cómo hacer tu pedido por WhatsApp y formas de pago",
     ),
     Rubro.BELLEZA: (
         "Transformación antes y después (con permiso)",
@@ -189,12 +206,9 @@ def armar_plan(perfil: Perfil, brechas: tuple[Brecha, ...]) -> PlanMarketing:
             f"{_ventas_para_cubrir(100, perfil.ticket_promedio_soles)} "
             f"(con ticket promedio de S/ {perfil.ticket_promedio_soles:,.0f})",
         )
-    mensaje = (
-        f"Hola, gracias por escribir a {perfil.nombre}. "
-        f"Te ayudo con {perfil.producto_principal.lower()}. "
-        "¿Qué necesitas y para cuándo? Atendemos con Yape, Plin y transferencia."
+    return PlanMarketing(
+        perfil, brechas, semanas, calendario, metricas, mensajes_para(perfil)
     )
-    return PlanMarketing(perfil, brechas, semanas, calendario, metricas, mensaje)
 
 
 def _ventas_para_cubrir(monto: float, ticket: float) -> int:

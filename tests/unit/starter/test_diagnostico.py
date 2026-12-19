@@ -255,3 +255,54 @@ def test_detecta_portada_que_es_un_login() -> None:
     assert Senal.LOGIN in web.senales
     brecha = next(b for b in diagnosticar(perfil(), web) if b.id == "web-login")
     assert brecha.prioridad is Prioridad.ALTA
+
+
+@pytest.mark.parametrize(
+    ("rubro", "palabra"),
+    [
+        (Rubro.CONSTRUCCION, "distrito"),
+        (Rubro.SALUD, "horario"),
+        (Rubro.LOGISTICA, "pesa"),
+        (Rubro.COMERCIO, "cantidad"),
+        (Rubro.OTRO, "para cuándo"),
+    ],
+)
+def test_cuatro_mensajes_de_whatsapp_por_rubro(rubro: Rubro, palabra: str) -> None:
+    p = perfil(rubro=rubro)
+    plan = armar_plan(p, diagnosticar(p))
+    assert [m.momento for m in plan.mensajes] == [
+        "Bienvenida",
+        "Cotización",
+        "Seguimiento",
+        "Cobro",
+    ]
+    assert palabra in plan.mensajes[0].texto
+    assert "Ferretería Sol" in plan.mensajes[0].texto
+    assert "Yape" in plan.mensajes[3].texto
+    assert not any(c.isdigit() for c in plan.mensajes[2].texto)
+
+
+def test_rubros_de_compra_y_venta_piden_catalogo_o_cotizacion() -> None:
+    web = inspeccionar(
+        "https://ejemplo.pe",
+        FetcherFalso(
+            FetchResult(
+                "https://ejemplo.pe",
+                "https://ejemplo.pe",
+                200,
+                200,
+                "<html><head><title>Ejemplo</title></head><body>Hola</body></html>",
+                60,
+            )
+        ),
+    )
+    for rubro in (Rubro.COMERCIO, Rubro.LOGISTICA):
+        p = perfil(rubro=rubro, sitio_web="ejemplo.pe")
+        assert "web-sin-catalogo" in {b.id for b in diagnosticar(p, web)}
+
+
+def test_html_muestra_los_cuatro_mensajes() -> None:
+    p = perfil(rubro=Rubro.LOGISTICA)
+    html = a_html(armar_plan(p, diagnosticar(p)))
+    assert "Tus 4 mensajes de WhatsApp" in html
+    assert html.count("class='msg'") == 4

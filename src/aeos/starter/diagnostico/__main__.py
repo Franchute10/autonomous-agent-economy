@@ -30,7 +30,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Diagnóstico y plan de marketing de 30 días para MYPE"
     )
     ap.add_argument("--nombre", required=True)
-    ap.add_argument("--rubro", required=True, choices=[r.value for r in Rubro])
+    ap.add_argument(
+        "--rubro",
+        required=True,
+        choices=[r.value for r in Rubro],
+        help="salud incluye consultorios dentales; comercio es compra y venta",
+    )
     ap.add_argument("--ciudad", required=True)
     ap.add_argument("--producto", required=True, help="producto o servicio principal")
     ap.add_argument("--cliente", required=True, help="cliente ideal")

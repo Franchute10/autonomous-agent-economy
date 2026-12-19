@@ -15,6 +15,9 @@ class Rubro(StrEnum):
     SERVICIOS = "servicios"
     EDUCACION = "educacion"
     AUTOMOTRIZ = "automotriz"
+    LOGISTICA = "logistica"
+    COMERCIO = "comercio"
+    """Compra y venta: distribuidoras, mayoristas, importadores y tiendas."""
     OTRO = "otro"
 
 

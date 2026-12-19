@@ -22,6 +22,7 @@ _LOCALES = {
     Rubro.BELLEZA,
     Rubro.AUTOMOTRIZ,
     Rubro.EDUCACION,
+    Rubro.COMERCIO,
 }
 _CON_CATALOGO = {
     Rubro.FERRETERIA,
@@ -29,6 +30,8 @@ _CON_CATALOGO = {
     Rubro.MODA,
     Rubro.BODEGA,
     Rubro.RESTAURANTE,
+    Rubro.COMERCIO,
+    Rubro.LOGISTICA,
 }
 _CON_CITA = {
     Rubro.SALUD,
@@ -263,7 +266,7 @@ def _brechas_web(perfil: Perfil, web: InspeccionWeb) -> list[Brecha]:
                 "web-sin-catalogo",
                 "No encontramos catálogo, precios ni botón de cotizar",
                 "Sin una referencia de productos o precios, el cliente no sabe si le conviene escribirte.",
-                "Publica tus productos principales con precio “desde” y un botón “Cotiza por WhatsApp”.",
+                "Publica tus productos o servicios principales con precio “desde” y un botón “Cotiza por WhatsApp”.",
                 Prioridad.MEDIA,
                 OBSERVADO,
                 "3 horas",
