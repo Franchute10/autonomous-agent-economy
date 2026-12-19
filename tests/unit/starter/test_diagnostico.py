@@ -1,0 +1,257 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+from lead_engine.application.website import FetchResult
+
+from aeos.starter.diagnostico import (
+    Canal,
+    Perfil,
+    Prioridad,
+    Rubro,
+    Senal,
+    armar_plan,
+    diagnosticar,
+    inspeccionar,
+)
+from aeos.starter.diagnostico.__main__ import main
+from aeos.starter.diagnostico.plan import personalizar
+from aeos.starter.diagnostico.render import a_html
+
+HTML_BUENO = """<html><head><title>Ferretería Sol</title>
+<meta name="viewport" content="width=device-width"><meta name="description" content="Materiales en Lima">
+</head><body><h1>Ferretería Sol</h1>
+<a href="https://wa.me/51999999999?text=Hola">WhatsApp</a>
+<a href="https://www.instagram.com/ferresol">Instagram</a>
+<a href="https://maps.google.com/?q=Av+Peru+123">Cómo llegar</a>
+<a href="/productos">Productos</a>
+</body></html>"""
+
+
+class FetcherFalso:
+    def __init__(self, resultado: FetchResult) -> None:
+        self.resultado = resultado
+        self.cerrado = False
+
+    def fetch(self, url: str) -> FetchResult:
+        return self.resultado
+
+    def close(self) -> None:
+        self.cerrado = True
+
+
+def perfil(**cambios: Any) -> Perfil:
+    datos: dict[str, Any] = dict(
+        nombre="Ferretería Sol",
+        rubro=Rubro.FERRETERIA,
+        ciudad="Lima",
+        producto_principal="Materiales de construcción",
+        cliente_ideal="maestros de obra",
+        canales=frozenset({Canal.WHATSAPP}),
+    )
+    datos.update(cambios)
+    return Perfil(**datos)
+
+
+def test_perfil_normaliza_y_valida() -> None:
+    p = perfil(nombre="  Ferretería   Sol ", sitio_web="ferresol.pe")
+    assert p.nombre == "Ferretería Sol"
+    assert p.sitio_web == "https://ferresol.pe"
+    with pytest.raises(ValueError):
+        perfil(ciudad=" ")
+    with pytest.raises(ValueError):
+        perfil(ticket_promedio_soles=-1)
+
+
+def test_inspeccion_traduce_hallazgos_del_motor_comercial() -> None:
+    web = inspeccionar(
+        "https://ferresol.pe",
+        fetcher=FetcherFalso(
+            FetchResult(
+                "https://ferresol.pe", "https://ferresol.pe", 200, 800, HTML_BUENO, 400
+            )
+        ),
+    )
+    assert web.cargo
+    assert {
+        Senal.WHATSAPP,
+        Senal.MOVIL,
+        Senal.INSTAGRAM,
+        Senal.MAPA,
+        Senal.HTTPS,
+    } <= web.senales
+    assert web.titulo == "Ferretería Sol"
+
+
+def test_web_caida_es_brecha_alta_y_no_inventa_senales() -> None:
+    web = inspeccionar(
+        "https://caido.pe",
+        fetcher=FetcherFalso(
+            FetchResult("https://caido.pe", error_code="CONNECTION_ERROR")
+        ),
+    )
+    assert not web.cargo and not web.senales
+    brechas = diagnosticar(perfil(), web)
+    caida = next(b for b in brechas if b.id == "web-no-carga")
+    assert caida.prioridad is Prioridad.ALTA
+
+
+def test_reglas_declaradas_y_observadas() -> None:
+    web = inspeccionar(
+        "https://ferresol.pe",
+        fetcher=FetcherFalso(
+            FetchResult(
+                "http://ferresol.pe",
+                "http://ferresol.pe",
+                200,
+                4200,
+                "<html><body><h1>Hola</h1></body></html>",
+                40,
+            )
+        ),
+    )
+    ids = [
+        b.id
+        for b in diagnosticar(
+            perfil(
+                canales=frozenset(),
+                responde_en_menos_de_1_hora=False,
+                hace_seguimiento=False,
+                publica_por_semana=0,
+            ),
+            web,
+        )
+    ]
+    for esperado in (
+        "sin-whatsapp",
+        "respuesta-lenta",
+        "sin-seguimiento",
+        "sin-google-maps",
+        "publica-poco",
+        "web-sin-whatsapp",
+        "web-no-movil",
+        "web-sin-https",
+        "web-lenta",
+        "web-sin-ubicacion",
+        "web-sin-catalogo",
+    ):
+        assert esperado in ids
+    prioridades = [b.prioridad for b in diagnosticar(perfil(canales=frozenset()), web)]
+    assert prioridades == sorted(prioridades, reverse=True)
+
+
+def test_web_completa_no_genera_brechas_altas_de_web() -> None:
+    web = inspeccionar(
+        "https://ferresol.pe",
+        fetcher=FetcherFalso(
+            FetchResult(
+                "https://ferresol.pe", "https://ferresol.pe", 200, 500, HTML_BUENO, 400
+            )
+        ),
+    )
+    brechas = diagnosticar(
+        perfil(canales=frozenset({Canal.WHATSAPP, Canal.GOOGLE_MAPS})), web
+    )
+    assert all(b.prioridad is not Prioridad.ALTA for b in brechas)
+
+
+def test_plan_tiene_cuatro_semanas_y_doce_publicaciones() -> None:
+    p = perfil(ticket_promedio_soles=40)
+    plan = armar_plan(p, diagnosticar(p))
+    assert [s.numero for s in plan.semanas] == [1, 2, 3, 4]
+    assert len(plan.calendario) == 12
+    assert any("3 (con ticket promedio de S/ 40)" in m for m in plan.metricas)
+
+
+class ModeloFalso:
+    def __init__(self, respuesta: str | Exception) -> None:
+        self.respuesta = respuesta
+
+    def completar(self, instrucciones: str, contenido: str) -> str:
+        if isinstance(self.respuesta, Exception):
+            raise self.respuesta
+        return self.respuesta
+
+
+def test_personalizar_aplica_respuesta_valida_y_descarta_la_invalida() -> None:
+    p = perfil()
+    plan = armar_plan(p, diagnosticar(p))
+    bueno = personalizar(plan, ModeloFalso("\n".join(f"- Idea {i}" for i in range(12))))
+    assert bueno.personalizado_con_ia and bueno.calendario[0].idea == "Idea 0"
+    assert personalizar(plan, ModeloFalso("solo una línea")) == plan
+    assert personalizar(plan, ModeloFalso(RuntimeError("caído"))) == plan
+
+
+def test_html_escapa_datos_del_usuario() -> None:
+    p = perfil(nombre="<script>alert(1)</script>")
+    html = a_html(armar_plan(p, diagnosticar(p)), llamado="Prueba S/ 19")
+    assert "<script>alert" not in html
+    assert "&lt;script&gt;" in html and "Prueba S/ 19" in html
+
+
+def test_cli_genera_html_sin_web(tmp_path: Path) -> None:
+    salida = tmp_path / "plan.html"
+    codigo = main(
+        [
+            "--nombre",
+            "Bodega Rosita",
+            "--rubro",
+            "bodega",
+            "--ciudad",
+            "Chiclayo",
+            "--producto",
+            "Abarrotes",
+            "--cliente",
+            "familias del barrio",
+            "--canales",
+            "whatsapp",
+            "--responde-rapido",
+            "no",
+            "--posts",
+            "1",
+            "-o",
+            str(salida),
+        ]
+    )
+    assert codigo == 0
+    contenido = salida.read_text(encoding="utf-8")
+    assert "Bodega Rosita" in contenido and "Semana 4" in contenido
+    assert (
+        main(
+            [
+                "--nombre",
+                "x",
+                "--rubro",
+                "bodega",
+                "--ciudad",
+                " ",
+                "--producto",
+                "a",
+                "--cliente",
+                "b",
+                "-o",
+                str(salida),
+            ]
+        )
+        == 2
+    )
+
+
+def test_detecta_portada_que_es_un_login() -> None:
+    html = "<html><head><title>Ingreso</title></head><body><form><input type='password' name='p'></form></body></html>"
+    web = inspeccionar(
+        "https://marca.pe",
+        fetcher=FetcherFalso(
+            FetchResult(
+                "https://marca.pe",
+                "https://marca.pe/app/login.php",
+                200,
+                300,
+                html,
+                100,
+            )
+        ),
+    )
+    assert Senal.LOGIN in web.senales
+    brecha = next(b for b in diagnosticar(perfil(), web) if b.id == "web-login")
+    assert brecha.prioridad is Prioridad.ALTA

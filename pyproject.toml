@@ -17,6 +17,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+starter = [
+    "commercial-lead-engine @ git+https://github.com/Franchute10/commercial-lead-engine@main",
+    "httpx>=0.27,<1",
+]
 dev = [
     "mypy>=1.11,<2",
     "pytest>=8,<9",
@@ -46,3 +50,7 @@ quote-style = "double"
 python_version = "3.12"
 files = ["src", "tests"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["lead_engine.*"]
+ignore_missing_imports = true
