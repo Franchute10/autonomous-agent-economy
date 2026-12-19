@@ -119,3 +119,8 @@ class InvalidAttemptNumber(DomainError):
             "invalid_attempt_number",
             "attempt_number must be an int greater than or equal to 1",
         )
+
+
+class InvalidReadinessInput(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_readiness_input", message)

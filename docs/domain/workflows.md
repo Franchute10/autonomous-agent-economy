@@ -1,5 +1,46 @@
 # Workflow Definition Domain
 
+## RUN-001 readiness evaluation and fake executor
+
+`evaluate_readiness(definition, node_runs)` is a pure domain function in
+`aeos.workflows.domain.readiness`. Given the frozen `WorkflowDefinition` and
+exactly one `NodeRun` per node of a single `WorkflowRun`, it returns an
+immutable `ReadinessReport` that lists, in definition node order, the nodes
+that are `ready`, `running`, `waiting_on_dependencies`, `blocked`,
+`succeeded` and `failed`, plus a `ReadinessVerdict`:
+
+| Verdict | Meaning |
+| --- | --- |
+| `ADVANCEABLE` | at least one node is ready or running |
+| `COMPLETED` | every node succeeded |
+| `FAILED` | nothing ready or running and at least one node failed/was cancelled |
+| `STALLED` | pending nodes remain, none can start and nothing failed (e.g. a cycle) |
+
+A `PENDING` node is ready when every predecessor `SUCCEEDED`; entry nodes
+without incoming edges are ready immediately. A `PENDING` node with a failed or
+cancelled predecessor, direct or transitive, is blocked. Loops have no
+iteration identities yet, so an unenterable cycle is reported as `STALLED`.
+Missing, duplicate, foreign or mixed-run `NodeRun` inputs raise
+`InvalidReadinessInput`. The function reads no clock, performs no I/O and
+mutates nothing.
+
+`aeos.runtime` defines the provider-free executor port: `ExecutionRequest`
+(one numbered attempt plus an opaque `bytes` payload), `ExecutionResult`
+(`SUCCEEDED`/`FAILED`, output bytes and their SHA-256, mandatory `error_code`
+on failure) and the `CodeExecutor` protocol.
+`aeos.infrastructure.executors.FakeCodeExecutor` implements it
+deterministically: output depends only on the request, failures are scripted
+per `(node_definition_id, attempt_number)`, and repeating an attempt identity
+returns the first result without executing again (reusing it with a different
+request is rejected).
+
+Still deferred to later tasks: the governed attempt/lease transaction and
+budget reservation (RUN-002), cost settlement (ECO-004), WAIT/RESUME
+(RUN-003), outbox/external actions (RUN-004), crash recovery (RUN-005) and real
+model/tool executors (MODEL-001, TOOL-001). The acceptance test in
+`tests/acceptance/test_run001_fake_drive.py` drives a workflow in memory as
+test scaffolding only; it is not a runtime service.
+
 ## WF-002 execution state
 
 WF-001 definitions and WF-002 execution state are deliberately separate:
