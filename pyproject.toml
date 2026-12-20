@@ -28,7 +28,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
-pythonpath = ["src"]
+pythonpath = ["src", "tests/support"]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -45,4 +45,6 @@ quote-style = "double"
 [tool.mypy]
 python_version = "3.12"
 files = ["src", "tests"]
+mypy_path = ["src", "tests/support"]
+exclude = ["^tests/support/"]
 strict = true

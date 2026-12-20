@@ -1,5 +1,107 @@
 # Workflow Definition Domain
 
+## RUN-003 waiting for human approval
+
+`NodeRunStatus.WAITING` and `WorkflowRunStatus.WAITING` mean "persisted,
+nothing running, resumable". Allowed transitions: node PENDING -> WAITING ->
+PENDING | CANCELLED; workflow RUNNING -> WAITING -> RUNNING | FAILED |
+CANCELLED. `evaluate_readiness` lists waiting nodes in
+`waiting_on_condition` and returns the WAITING verdict when nothing is ready
+or running but a node waits.
+
+Flow (all in `aeos.runtime`):
+
+1. An `ApprovalRule(organization, capability, required_role, policy, ttl)`
+   turns an ALLOW into REQUIRE_APPROVAL. `start_node_attempt` then writes, in
+   one unit of work, the decision, an `ApprovalRequest` (`<node_run>:approval`,
+   expires after the rule's ttl) and an ACTIVE `WaitCondition`
+   (`<node_run>:wait`, correlation `approval:<request>`), and parks the node.
+   No budget is reserved and no attempt exists while waiting.
+2. `decide_approval(DecideApproval(event_id, ...))` records the callback in
+   the inbox first. A repeated `event_id` returns DUPLICATE and writes
+   nothing; an unknown request is UNMATCHED; a decider without the required
+   role is UNAUTHORIZED; a callback after the wait closed or its deadline is
+   LATE. Only the first valid callback is APPLIED: APPROVE satisfies the wait
+   and returns the node to PENDING (the workflow to RUNNING); DENY cancels the
+   node and fails the workflow when nothing else can advance.
+3. The next `start_node_attempt` finds the recorded approval, governance
+   allows, and the attempt starts normally (reservation, attempt, lease).
+4. `expire_waits(clock)` times out overdue waits, expires the request,
+   cancels the node and re-evaluates the workflow.
+
+PostgreSQL serializes competing callbacks with `SELECT ... FOR UPDATE` on the
+wait row; `inbox_events.event_id` is the primary key, so a callback is stored
+at most once.
+
+## RUN-002 governed attempt start
+
+`aeos.runtime.start_node_attempt(store_factory, clock, StartNodeAttempt)` runs
+steps 1–6 of the mandatory pre-execution sequence as one unit of work:
+eligibility (readiness for a `PENDING` node; retry only after a failed or
+cancelled last attempt for a `RUNNING` node), governance
+(`aeos.governance.domain.authorization.authorize_capability`, which returns a
+durable `GovernanceDecision`, `ALLOW` or `DENY`), economics
+(`aeos.economics.domain.availability.reserve`, which counts active and
+committed reservations against the budget limit) and workflows (start the
+workflow/node runs, create attempt N as `RUNNING` and its `ExecutionLease`).
+
+Outcomes: `STARTED`, `ALREADY_STARTED` (same idempotency key replayed),
+`NOT_READY`, `ALREADY_RUNNING` (active lease), `RECOVERY_REQUIRED` (running
+attempt without an active lease, left to RUN-005), `DENIED` and
+`BUDGET_EXHAUSTED`. A denial or exhausted budget still commits the governance
+decision and nothing else. Attempt, lease and reservation identities derive
+from the node run and attempt number, so retries of the same command cannot
+duplicate work.
+
+Adapters: `InMemoryAttemptStore` (tests/simulation) and
+`SqlAlchemyAttemptStore` (PostgreSQL), which locks the node run and the budget
+row with `SELECT … FOR UPDATE` and relies on the unique
+`(node_run_id, attempt_number)` and `execution_leases.node_attempt_id`
+constraints. Migration `0002_execution_leases` adds the lease table.
+`REQUIRE_APPROVAL`/WAIT (RUN-003), settlement (ECO-004) and recovery of
+expired leases (RUN-005) remain out of scope.
+
+## RUN-001 readiness evaluation and fake executor
+
+`evaluate_readiness(definition, node_runs)` is a pure domain function in
+`aeos.workflows.domain.readiness`. Given the frozen `WorkflowDefinition` and
+exactly one `NodeRun` per node of a single `WorkflowRun`, it returns an
+immutable `ReadinessReport` that lists, in definition node order, the nodes
+that are `ready`, `running`, `waiting_on_dependencies`, `blocked`,
+`succeeded` and `failed`, plus a `ReadinessVerdict`:
+
+| Verdict | Meaning |
+| --- | --- |
+| `ADVANCEABLE` | at least one node is ready or running |
+| `COMPLETED` | every node succeeded |
+| `FAILED` | nothing ready or running and at least one node failed/was cancelled |
+| `STALLED` | pending nodes remain, none can start and nothing failed (e.g. a cycle) |
+
+A `PENDING` node is ready when every predecessor `SUCCEEDED`; entry nodes
+without incoming edges are ready immediately. A `PENDING` node with a failed or
+cancelled predecessor, direct or transitive, is blocked. Loops have no
+iteration identities yet, so an unenterable cycle is reported as `STALLED`.
+Missing, duplicate, foreign or mixed-run `NodeRun` inputs raise
+`InvalidReadinessInput`. The function reads no clock, performs no I/O and
+mutates nothing.
+
+`aeos.runtime` defines the provider-free executor port: `ExecutionRequest`
+(one numbered attempt plus an opaque `bytes` payload), `ExecutionResult`
+(`SUCCEEDED`/`FAILED`, output bytes and their SHA-256, mandatory `error_code`
+on failure) and the `CodeExecutor` protocol.
+`aeos.infrastructure.executors.FakeCodeExecutor` implements it
+deterministically: output depends only on the request, failures are scripted
+per `(node_definition_id, attempt_number)`, and repeating an attempt identity
+returns the first result without executing again (reusing it with a different
+request is rejected).
+
+Still deferred to later tasks: the governed attempt/lease transaction and
+budget reservation (RUN-002), cost settlement (ECO-004), WAIT/RESUME
+(RUN-003), outbox/external actions (RUN-004), crash recovery (RUN-005) and real
+model/tool executors (MODEL-001, TOOL-001). The acceptance test in
+`tests/acceptance/test_run001_fake_drive.py` drives a workflow in memory as
+test scaffolding only; it is not a runtime service.
+
 ## WF-002 execution state
 
 WF-001 definitions and WF-002 execution state are deliberately separate:
