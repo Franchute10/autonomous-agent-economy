@@ -322,6 +322,99 @@ ledger_postings = Table(
     CheckConstraint("quantity <> 0", name="nonzero_quantity"),
 )
 
+pricing_versions = Table(
+    "pricing_versions",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("organization_id", ID, ForeignKey("organizations.id"), nullable=False),
+    Column("version_subject", VERSION, nullable=False),
+    Column("version", VERSION, nullable=False),
+    Column("resource_id", ID, ForeignKey("resources.id"), nullable=False),
+    Column("resource_unit", String(255), nullable=False),
+    Column("effective_from", TS, nullable=False),
+    Column("effective_until", TS),
+)
+pricing_rates = Table(
+    "pricing_rates",
+    metadata,
+    Column(
+        "pricing_version_id",
+        ID,
+        ForeignKey("pricing_versions.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("usage_unit", String(255), primary_key=True),
+    Column("price_per_unit", AMOUNT, nullable=False),
+    CheckConstraint("price_per_unit >= 0", name="nonnegative_price"),
+)
+usage_reports = Table(
+    "usage_reports",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("organization_id", ID, ForeignKey("organizations.id"), nullable=False),
+    Column(
+        "node_attempt_id",
+        ID,
+        ForeignKey("node_attempts.id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("reported_at", TS, nullable=False),
+    Column("provider_reference", String(1000)),
+    Column("trace_actor_id", ID, nullable=False),
+    Column("trace_actor_type", String(64), nullable=False),
+    Column("trace_actor_kind", String(32), nullable=False),
+    Column("trace_correlation_id", ID, nullable=False),
+    Column("trace_idempotency_key", ID, nullable=False),
+    Column("trace_causation_id", ID),
+)
+usage_items = Table(
+    "usage_items",
+    metadata,
+    Column(
+        "usage_report_id",
+        ID,
+        ForeignKey("usage_reports.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("ordinal", Integer, primary_key=True),
+    Column("quantity", AMOUNT, nullable=False),
+    Column("unit", String(255), nullable=False),
+    CheckConstraint("quantity >= 0", name="nonnegative_quantity"),
+)
+cost_allocations = Table(
+    "cost_allocations",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("organization_id", ID, ForeignKey("organizations.id"), nullable=False),
+    Column(
+        "usage_report_id",
+        ID,
+        ForeignKey("usage_reports.id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("pricing_version_id", ID, ForeignKey("pricing_versions.id"), nullable=False),
+    Column(
+        "reservation_id",
+        ID,
+        ForeignKey("reservations.id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("budget_id", ID, ForeignKey("budgets.id"), nullable=False),
+    Column("resource_id", ID, ForeignKey("resources.id"), nullable=False),
+    Column("amount", AMOUNT, nullable=False),
+    Column("unit", String(255), nullable=False),
+    Column(
+        "economic_transaction_id",
+        ID,
+        ForeignKey("economic_transactions.id", name="fk_cost_allocations_transaction"),
+    ),
+    Column("allocated_at", TS, nullable=False),
+    CheckConstraint("amount >= 0", name="nonnegative_amount"),
+)
+
 experiment_preregistrations = Table(
     "experiment_preregistrations",
     metadata,

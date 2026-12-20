@@ -12,6 +12,10 @@ from typing import Protocol
 
 from aeos.core import (
     BudgetId,
+    PricingVersionId,
+    ReservationId,
+    ResourceId,
+    UsageReportId,
     NodeAttemptId,
     NodeRunId,
     OrganizationId,
@@ -19,7 +23,10 @@ from aeos.core import (
     WorkflowRunId,
 )
 from aeos.economics.domain.budget import Budget
+from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
 from aeos.economics.domain.reservation import Reservation
+from aeos.economics.domain.settlement import CostAllocation, PricingVersion, UsageReport
+from aeos.economics.domain.transaction import EconomicTransaction
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.workflows.domain.attempt import NodeAttempt
@@ -54,6 +61,10 @@ class AttemptStartStore(Protocol):
 
     def list_reservations(self, budget_id: BudgetId) -> tuple[Reservation, ...]: ...
 
+    def list_cost_allocations(
+        self, budget_id: BudgetId
+    ) -> tuple[CostAllocation, ...]: ...
+
     def save_workflow_run(self, run: WorkflowRun) -> None: ...
 
     def save_node_run(self, node_run: NodeRun) -> None: ...
@@ -69,6 +80,67 @@ class AttemptStartStore(Protocol):
     def commit(self) -> None: ...
 
     def __enter__(self) -> "AttemptStartStore": ...
+
+    def __exit__(
+        self, exc_type: object, exc_value: object, traceback: object
+    ) -> None: ...
+
+
+class AttemptCompletionStore(Protocol):
+    """Unit of work for settling and finishing one attempt (ECO-004)."""
+
+    def get_attempt(self, attempt_id: NodeAttemptId) -> NodeAttempt | None: ...
+
+    def get_lease_for_attempt(
+        self, attempt_id: NodeAttemptId
+    ) -> ExecutionLease | None: ...
+
+    def get_node_run(self, node_run_id: NodeRunId) -> NodeRun | None: ...
+
+    def get_workflow_run(self, run_id: WorkflowRunId) -> WorkflowRun | None: ...
+
+    def get_workflow_definition(
+        self, definition_id: WorkflowDefinitionId
+    ) -> WorkflowDefinition | None: ...
+
+    def list_node_runs(self, run_id: WorkflowRunId) -> tuple[NodeRun, ...]: ...
+
+    def get_reservation(self, reservation_id: ReservationId) -> Reservation | None: ...
+
+    def get_pricing_version(
+        self, pricing_version_id: PricingVersionId
+    ) -> PricingVersion | None: ...
+
+    def get_resource_account(
+        self,
+        organization_id: OrganizationId,
+        resource_id: ResourceId,
+        account_type: ResourceAccountType,
+    ) -> ResourceAccount | None: ...
+
+    def get_usage_report(
+        self, usage_report_id: UsageReportId
+    ) -> UsageReport | None: ...
+
+    def save_attempt(self, attempt: NodeAttempt) -> None: ...
+
+    def save_lease(self, lease: ExecutionLease) -> None: ...
+
+    def save_reservation(self, reservation: Reservation) -> None: ...
+
+    def save_node_run(self, node_run: NodeRun) -> None: ...
+
+    def save_workflow_run(self, run: WorkflowRun) -> None: ...
+
+    def add_usage_report(self, report: UsageReport) -> None: ...
+
+    def add_cost_allocation(self, allocation: CostAllocation) -> None: ...
+
+    def add_transaction(self, transaction: EconomicTransaction) -> None: ...
+
+    def commit(self) -> None: ...
+
+    def __enter__(self) -> "AttemptCompletionStore": ...
 
     def __exit__(
         self, exc_type: object, exc_value: object, traceback: object

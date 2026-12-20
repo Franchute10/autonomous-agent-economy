@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from os import environ
 from pathlib import Path
 import threading
@@ -20,6 +21,9 @@ from aeos.core import (
     CorrelationId,
     EdgeDefinitionId,
     IdempotencyKey,
+    NodeAttemptId,
+    PricingVersionId,
+    ResourceAccountId,
     NodeDefinitionId,
     NodeRunId,
     OrganizationId,
@@ -33,6 +37,8 @@ from aeos.core import (
     WorkflowRunId,
 )
 from aeos.economics.domain import Budget, BudgetLimit, Resource
+from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
+from aeos.economics.domain.settlement import PricingRate, PricingVersion
 from aeos.governance.domain import (
     PermissionCapability,
     PermissionGrant,
@@ -42,7 +48,16 @@ from aeos.infrastructure.persistence import schema
 from aeos.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from aeos.infrastructure.runtime import SqlAlchemyAttemptStore
 from aeos.organization.domain import Organization, OrganizationStatus
-from aeos.runtime import AttemptStartOutcome, StartNodeAttempt, start_node_attempt
+from aeos.runtime import (
+    AttemptCompletion,
+    AttemptCompletionOutcome,
+    AttemptStartOutcome,
+    CompleteNodeAttempt,
+    ExecutionOutcome,
+    StartNodeAttempt,
+    complete_node_attempt,
+    start_node_attempt,
+)
 from aeos.workflows import (
     EdgeDefinition,
     NodeDefinition,
@@ -245,3 +260,102 @@ def test_concurrent_starts_of_one_node_create_exactly_one_attempt(
     }
     assert count(engine, schema.node_attempts) == 1
     assert count(engine, schema.reservations) == 1
+
+
+# --- ECO-004 on PostgreSQL ------------------------------------------------------
+
+PRICING = PricingVersionId("price-run002")
+
+
+def seed_settlement(engine: Engine) -> None:
+    with SqlAlchemyUnitOfWork(engine) as uow:
+        for kind in (ResourceAccountType.AVAILABLE, ResourceAccountType.CONSUMED):
+            uow.resource_accounts.add(
+                ResourceAccount(
+                    ResourceAccountId(f"acc-{kind.value}"), ORG, CREDITS, kind
+                )
+            )
+        uow.commit()
+    with SqlAlchemyAttemptStore(engine) as store:
+        store.add_pricing_version(
+            PricingVersion(
+                PRICING,
+                ORG,
+                VersionRef("pricing", "1"),
+                CREDITS,
+                ResourceUnit("credit"),
+                (PricingRate(ResourceUnit("token"), Decimal("0.001")),),
+                T0,
+            )
+        )
+        store.commit()
+
+
+def complete(
+    engine: Engine, attempt_id: NodeAttemptId, minute: int, tokens: str
+) -> AttemptCompletion:
+    class At:
+        def now(self) -> datetime:
+            return T0 + timedelta(minutes=minute)
+
+    return complete_node_attempt(
+        lambda: SqlAlchemyAttemptStore(engine),
+        At(),
+        CompleteNodeAttempt(
+            attempt_id,
+            "worker",
+            ExecutionOutcome.SUCCEEDED,
+            (ResourceQuantity(tokens, "token"),),
+            PRICING,
+            trace(f"done-{attempt_id.value}"),
+        ),
+    )
+
+
+def test_two_node_workflow_settles_and_completes_on_postgres(engine: Engine) -> None:
+    seed(engine)
+    seed_settlement(engine)
+    a = start_node_attempt(lambda: SqlAlchemyAttemptStore(engine), Clock(), cmd("ka"))
+    assert a.attempt is not None
+    assert complete(engine, a.attempt.node_attempt_id, 2, "3000").outcome is (
+        AttemptCompletionOutcome.COMPLETED
+    )
+
+    class Later:
+        def now(self) -> datetime:
+            return T0 + timedelta(minutes=3)
+
+    b = start_node_attempt(
+        lambda: SqlAlchemyAttemptStore(engine), Later(), cmd("kb", node="b")
+    )
+    assert b.outcome is AttemptStartOutcome.STARTED and b.attempt is not None
+    assert complete(engine, b.attempt.node_attempt_id, 4, "500").outcome is (
+        AttemptCompletionOutcome.COMPLETED
+    )
+    again = complete(engine, b.attempt.node_attempt_id, 5, "500")
+    assert again.outcome is AttemptCompletionOutcome.ALREADY_COMPLETED
+
+    with SqlAlchemyUnitOfWork(engine) as uow:
+        workflow_run = uow.workflow_runs.get(RUN)
+    assert workflow_run is not None
+    assert workflow_run.status is WorkflowRunStatus.SUCCEEDED
+    assert count(engine, schema.cost_allocations) == 2
+    assert count(engine, schema.usage_reports) == 2
+    assert count(engine, schema.economic_transactions) == 2
+    with engine.connect() as connection:
+        consumed: Decimal = connection.execute(
+            select(func.sum(schema.ledger_postings.c.quantity)).where(
+                schema.ledger_postings.c.resource_account_id == "acc-consumed"
+            )
+        ).scalar_one()
+        states: set[str] = set(
+            connection.execute(select(schema.reservations.c.state)).scalars()
+        )
+        released = connection.execute(
+            select(func.count())
+            .select_from(schema.execution_leases)
+            .where(schema.execution_leases.c.released_at.is_not(None))
+        ).scalar_one()
+    assert Decimal(consumed) == Decimal("3.5")
+    assert states == {"committed"}
+    assert released == 2

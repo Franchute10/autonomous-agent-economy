@@ -1,5 +1,35 @@
 # Economics domain
 
+## ECO-004 usage, pricing and settlement
+
+Executors report raw usage (`UsageReport`: tokens, seconds, requests… as
+`ResourceQuantity` items), never price. A `PricingVersion` (versioned,
+time-bounded rates per usage unit, expressed in one budget resource) turns
+usage into an amount. `settle()` then closes the attempt's reservation
+(`COMMITTED`), records an immutable `CostAllocation` (usage report, pricing
+version, reservation, budget, amount) and, for a non-zero amount, a balanced
+`CONSUME` transaction moving the amount from the resource's `AVAILABLE`
+account to its `CONSUMED` account. Cost above the reservation is refused.
+
+Availability for new reservations is now: limit − reservations still
+`ACTIVE` − settled `CostAllocation` amounts. A committed reservation no longer
+counts; only its actual cost does, which is how the unused part is released.
+
+v0.1 simplification: reservations live as `Reservation` records rather than
+`RESERVE`/`RELEASE` ledger postings, so the ledger records actual consumption.
+Moving reservations into the journal is a later change that does not alter the
+settlement contract. Raw usage, pricing version and amount are all kept;
+repricing for analysis must create a separate view.
+
+`aeos.runtime.complete_node_attempt` performs post-execution steps 8–13 in
+one unit of work: usage → settlement → attempt `SUCCEEDED`/`FAILED` → lease
+released → node and workflow runs advanced from a fresh readiness evaluation.
+Only the active lease owner may complete; a repeated completion returns
+`ALREADY_COMPLETED`. Migration `0003_usage_pricing_settlement` adds
+`pricing_versions`, `pricing_rates`, `usage_reports`, `usage_items` and
+`cost_allocations` (unique per usage report and per reservation, so one usage
+is settled once).
+
 The Economics domain currently defines economic identity and account structure.
 It does not store or calculate amounts.
 

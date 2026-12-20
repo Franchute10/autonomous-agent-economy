@@ -230,6 +230,7 @@ def start_node_attempt(
                 resource_id=command.resource_id,
                 quantity=command.estimated_quantity,
                 existing=store.list_reservations(budget.budget_id),
+                allocations=store.list_cost_allocations(budget.budget_id),
                 at=now,
                 trace=command.trace,
                 expires_at=expires,

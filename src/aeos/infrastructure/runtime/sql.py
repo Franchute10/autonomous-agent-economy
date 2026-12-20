@@ -12,9 +12,19 @@ The unique ``(node_run_id, attempt_number)`` and ``execution_leases
 .node_attempt_id`` constraints remain the last line of defence.
 """
 
-from sqlalchemy import Engine, select
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Engine, select, update
 
 from aeos.core import (
+    CostAllocationId,
+    EconomicTransactionId,
+    PricingVersionId,
+    ResourceAccountId,
+    ResourceId,
+    ResourceUnit,
+    UsageReportId,
     BudgetId,
     ExecutionLeaseId,
     NodeAttemptId,
@@ -25,12 +35,28 @@ from aeos.core import (
     WorkflowDefinitionId,
     WorkflowRunId,
 )
+from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
 from aeos.economics.domain.budget import Budget
+from aeos.economics.domain.settlement import (
+    CostAllocation,
+    PricingRate,
+    PricingVersion,
+    UsageReport,
+)
+from aeos.economics.domain.transaction import EconomicTransaction
 from aeos.economics.domain.reservation import Reservation
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.infrastructure.persistence import schema
-from aeos.infrastructure.persistence.types import id_value
+from aeos.infrastructure.persistence.types import (
+    id_value,
+    quantity_from_values,
+    quantity_values,
+    trace_from_values,
+    trace_values,
+    version_columns,
+    version_ref,
+)
 from aeos.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from aeos.workflows.domain.attempt import NodeAttempt
 from aeos.workflows.domain.definition import WorkflowDefinition
@@ -150,6 +176,129 @@ class SqlAlchemyAttemptStore:
         found = (self._uow.reservations.get(ReservationId(i)) for i in ids)
         return tuple(r for r in found if r is not None)
 
+    def list_cost_allocations(self, budget_id: BudgetId) -> tuple[CostAllocation, ...]:
+        table = schema.cost_allocations
+        rows = self._session.execute(
+            select(table)
+            .where(table.c.budget_id == id_value(budget_id))
+            .order_by(table.c.id)
+        ).mappings()
+        return tuple(_allocation(row) for row in rows)
+
+    def get_attempt(self, attempt_id: NodeAttemptId) -> NodeAttempt | None:
+        table = schema.node_attempts
+        self._session.execute(
+            select(table.c.id)
+            .where(table.c.id == id_value(attempt_id))
+            .with_for_update()
+        )
+        return self._uow.node_attempts.get(attempt_id)
+
+    def get_reservation(self, reservation_id: ReservationId) -> Reservation | None:
+        return self._uow.reservations.get(reservation_id)
+
+    def get_pricing_version(
+        self, pricing_version_id: PricingVersionId
+    ) -> PricingVersion | None:
+        table = schema.pricing_versions
+        row = (
+            self._session.execute(
+                select(table).where(table.c.id == id_value(pricing_version_id))
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        rates_table = schema.pricing_rates
+        rates = self._session.execute(
+            select(rates_table)
+            .where(rates_table.c.pricing_version_id == row["id"])
+            .order_by(rates_table.c.usage_unit)
+        ).mappings()
+        return PricingVersion(
+            PricingVersionId(row["id"]),
+            OrganizationId(row["organization_id"]),
+            version_ref(row["version_subject"], row["version"]),
+            ResourceId(row["resource_id"]),
+            ResourceUnit(row["resource_unit"]),
+            tuple(
+                PricingRate(ResourceUnit(r["usage_unit"]), Decimal(r["price_per_unit"]))
+                for r in rates
+            ),
+            row["effective_from"],
+            row["effective_until"],
+        )
+
+    def add_pricing_version(self, pricing: PricingVersion) -> None:
+        subject, version = version_columns(pricing.version_ref)
+        self._session.execute(
+            schema.pricing_versions.insert().values(
+                id=id_value(pricing.pricing_version_id),
+                organization_id=id_value(pricing.organization_id),
+                version_subject=subject,
+                version=version,
+                resource_id=id_value(pricing.resource_id),
+                resource_unit=pricing.resource_unit.value,
+                effective_from=pricing.effective_from,
+                effective_until=pricing.effective_until,
+            )
+        )
+        for rate in pricing.rates:
+            self._session.execute(
+                schema.pricing_rates.insert().values(
+                    pricing_version_id=id_value(pricing.pricing_version_id),
+                    usage_unit=rate.usage_unit.value,
+                    price_per_unit=rate.price_per_unit,
+                )
+            )
+
+    def get_resource_account(
+        self,
+        organization_id: OrganizationId,
+        resource_id: ResourceId,
+        account_type: ResourceAccountType,
+    ) -> ResourceAccount | None:
+        table = schema.resource_accounts
+        ids = self._ids(
+            select(table.c.id)
+            .where(table.c.organization_id == id_value(organization_id))
+            .where(table.c.resource_id == id_value(resource_id))
+            .where(table.c.account_type == account_type.value)
+            .order_by(table.c.id)
+            .limit(1)
+        )
+        return (
+            self._uow.resource_accounts.get(ResourceAccountId(ids[0])) if ids else None
+        )
+
+    def get_usage_report(self, usage_report_id: UsageReportId) -> UsageReport | None:
+        table = schema.usage_reports
+        row = (
+            self._session.execute(
+                select(table).where(table.c.id == id_value(usage_report_id))
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        items_table = schema.usage_items
+        items = self._session.execute(
+            select(items_table)
+            .where(items_table.c.usage_report_id == row["id"])
+            .order_by(items_table.c.ordinal)
+        ).mappings()
+        return UsageReport(
+            UsageReportId(row["id"]),
+            OrganizationId(row["organization_id"]),
+            NodeAttemptId(row["node_attempt_id"]),
+            tuple(quantity_from_values(i["quantity"], i["unit"]) for i in items),
+            row["reported_at"],
+            trace_from_values(row),
+            row["provider_reference"],
+        )
+
     # writes ----------------------------------------------------------------
     def save_workflow_run(self, run: WorkflowRun) -> None:
         self._uow.workflow_runs.save(run)
@@ -178,5 +327,94 @@ class SqlAlchemyAttemptStore:
     def add_governance_decision(self, decision: GovernanceDecision) -> None:
         self._uow.governance_decisions.add(decision)
 
+    def save_attempt(self, attempt: NodeAttempt) -> None:
+        self._uow.node_attempts.save(attempt)
+
+    def save_lease(self, lease: ExecutionLease) -> None:
+        table = schema.execution_leases
+        result = self._session.execute(
+            update(table)
+            .where(table.c.id == id_value(lease.execution_lease_id))
+            .values(expires_at=lease.expires_at, released_at=lease.released_at)
+        )
+        if int(getattr(result, "rowcount", -1)) != 1:
+            raise KeyError(lease.execution_lease_id)
+
+    def save_reservation(self, reservation: Reservation) -> None:
+        table = schema.reservations
+        result = self._session.execute(
+            update(table)
+            .where(table.c.id == id_value(reservation.reservation_id))
+            .values(state=reservation.state.value, resolved_at=reservation.resolved_at)
+        )
+        if int(getattr(result, "rowcount", -1)) != 1:
+            raise KeyError(reservation.reservation_id)
+
+    def add_usage_report(self, report: UsageReport) -> None:
+        self._session.execute(
+            schema.usage_reports.insert().values(
+                id=id_value(report.usage_report_id),
+                organization_id=id_value(report.organization_id),
+                node_attempt_id=id_value(report.node_attempt_id),
+                reported_at=report.reported_at,
+                provider_reference=report.provider_reference,
+                **trace_values(report.trace),
+            )
+        )
+        for ordinal, item in enumerate(report.items):
+            amount, unit = quantity_values(item)
+            self._session.execute(
+                schema.usage_items.insert().values(
+                    usage_report_id=id_value(report.usage_report_id),
+                    ordinal=ordinal,
+                    quantity=amount,
+                    unit=unit,
+                )
+            )
+
+    def add_cost_allocation(self, allocation: CostAllocation) -> None:
+        amount, unit = quantity_values(allocation.amount)
+        self._session.execute(
+            schema.cost_allocations.insert().values(
+                id=id_value(allocation.cost_allocation_id),
+                organization_id=id_value(allocation.organization_id),
+                usage_report_id=id_value(allocation.usage_report_id),
+                pricing_version_id=id_value(allocation.pricing_version_id),
+                reservation_id=id_value(allocation.reservation_id),
+                budget_id=id_value(allocation.budget_id),
+                resource_id=id_value(allocation.resource_id),
+                amount=amount,
+                unit=unit,
+                economic_transaction_id=(
+                    None
+                    if allocation.economic_transaction_id is None
+                    else id_value(allocation.economic_transaction_id)
+                ),
+                allocated_at=allocation.allocated_at,
+            )
+        )
+
+    def add_transaction(self, transaction: EconomicTransaction) -> None:
+        self._uow.economic_transactions.append(transaction)
+
     def commit(self) -> None:
         self._uow.commit()
+
+
+def _allocation(row: Any) -> CostAllocation:
+    from aeos.core import BudgetId
+
+    return CostAllocation(
+        CostAllocationId(row["id"]),
+        OrganizationId(row["organization_id"]),
+        UsageReportId(row["usage_report_id"]),
+        PricingVersionId(row["pricing_version_id"]),
+        ReservationId(row["reservation_id"]),
+        BudgetId(row["budget_id"]),
+        ResourceId(row["resource_id"]),
+        quantity_from_values(row["amount"], row["unit"]),
+        None
+        if row["economic_transaction_id"] is None
+        else EconomicTransactionId(row["economic_transaction_id"]),
+        row["allocated_at"],
+    )

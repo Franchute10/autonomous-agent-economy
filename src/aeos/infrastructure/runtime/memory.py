@@ -1,26 +1,38 @@
-"""In-memory ``AttemptStartStore`` for tests and simulation profiles.
+"""In-memory runtime stores for tests and simulation profiles.
 
-``InMemoryRuntimeState`` is the committed state. Each ``InMemoryAttemptStore``
-stages writes and applies them all on ``commit``; leaving without commit
-discards them. It rejects a second attempt with the same
-``(node_run_id, attempt_number)``, mirroring the PostgreSQL unique constraint.
+``InMemoryRuntimeState`` is the committed state. ``InMemoryAttemptStore``
+implements both ``AttemptStartStore`` and ``AttemptCompletionStore``: it stages
+writes, applies them all on ``commit`` and discards them when left without
+commit. Like PostgreSQL it rejects a duplicate ``(node_run_id,
+attempt_number)`` and any rewrite of append-only facts (governance decisions,
+usage reports, cost allocations, transactions).
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from aeos.core import (
     BudgetId,
+    CostAllocationId,
+    EconomicTransactionId,
     ExecutionLeaseId,
     GovernanceDecisionId,
     NodeAttemptId,
     NodeRunId,
     OrganizationId,
+    PricingVersionId,
     ReservationId,
+    ResourceAccountId,
+    ResourceId,
+    UsageReportId,
     WorkflowDefinitionId,
     WorkflowRunId,
 )
+from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
 from aeos.economics.domain.budget import Budget
 from aeos.economics.domain.reservation import Reservation
+from aeos.economics.domain.settlement import CostAllocation, PricingVersion, UsageReport
+from aeos.economics.domain.transaction import EconomicTransaction
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.workflows.domain.attempt import NodeAttempt
@@ -45,13 +57,25 @@ class InMemoryRuntimeState:
     decisions: dict[GovernanceDecisionId, GovernanceDecision] = field(
         default_factory=dict
     )
+    accounts: dict[ResourceAccountId, ResourceAccount] = field(default_factory=dict)
+    pricing_versions: dict[PricingVersionId, PricingVersion] = field(
+        default_factory=dict
+    )
+    usage_reports: dict[UsageReportId, UsageReport] = field(default_factory=dict)
+    allocations: dict[CostAllocationId, CostAllocation] = field(default_factory=dict)
+    transactions: dict[EconomicTransactionId, EconomicTransaction] = field(
+        default_factory=dict
+    )
     commits: int = 0
+
+
+_APPEND_ONLY = {"decisions", "usage_reports", "allocations", "transactions"}
 
 
 class InMemoryAttemptStore:
     def __init__(self, state: InMemoryRuntimeState) -> None:
         self._state = state
-        self._staged: list[tuple[str, object]] = []
+        self._staged: list[tuple[str, Any, Any]] = []
         self._active = False
 
     def __enter__(self) -> "InMemoryAttemptStore":
@@ -65,16 +89,22 @@ class InMemoryAttemptStore:
         self._staged = []
         self._active = False
 
-    def _staged_of(self, kind: str) -> list[object]:
-        return [value for staged_kind, value in self._staged if staged_kind == kind]
+    # helpers ----------------------------------------------------------------
+    def _view(self, name: str) -> dict[Any, Any]:
+        merged = dict(getattr(self._state, name))
+        for staged_name, key, value in self._staged:
+            if staged_name == name:
+                merged[key] = value
+        return merged
 
-    # reads -----------------------------------------------------------------
+    def _stage(self, name: str, key: Any, value: Any) -> None:
+        if name in _APPEND_ONLY and key in self._view(name):
+            raise ValueError(f"{name} are append-only")
+        self._staged.append((name, key, value))
+
+    # reads -------------------------------------------------------------------
     def get_workflow_run(self, run_id: WorkflowRunId) -> WorkflowRun | None:
-        for value in reversed(self._staged_of("run")):
-            assert isinstance(value, WorkflowRun)
-            if value.workflow_run_id == run_id:
-                return value
-        return self._state.runs.get(run_id)
+        return self._view("runs").get(run_id)
 
     def get_workflow_definition(
         self, definition_id: WorkflowDefinitionId
@@ -82,37 +112,25 @@ class InMemoryAttemptStore:
         return self._state.definitions.get(definition_id)
 
     def get_node_run(self, node_run_id: NodeRunId) -> NodeRun | None:
-        for value in reversed(self._staged_of("node_run")):
-            assert isinstance(value, NodeRun)
-            if value.node_run_id == node_run_id:
-                return value
-        return self._state.node_runs.get(node_run_id)
+        return self._view("node_runs").get(node_run_id)
 
     def list_node_runs(self, run_id: WorkflowRunId) -> tuple[NodeRun, ...]:
-        ids = [n.node_run_id for n in self._state.node_runs.values()]
-        found = (self.get_node_run(node_run_id) for node_run_id in ids)
-        return tuple(n for n in found if n is not None and n.workflow_run_id == run_id)
+        return tuple(
+            n for n in self._view("node_runs").values() if n.workflow_run_id == run_id
+        )
+
+    def get_attempt(self, attempt_id: NodeAttemptId) -> NodeAttempt | None:
+        return self._view("attempts").get(attempt_id)
 
     def list_attempts(self, node_run_id: NodeRunId) -> tuple[NodeAttempt, ...]:
-        committed = [
-            a for a in self._state.attempts.values() if a.node_run_id == node_run_id
-        ]
-        staged = [
-            a
-            for a in self._staged_of("attempt")
-            if isinstance(a, NodeAttempt) and a.node_run_id == node_run_id
-        ]
-        return tuple(committed + staged)
+        return tuple(
+            a for a in self._view("attempts").values() if a.node_run_id == node_run_id
+        )
 
     def get_lease_for_attempt(self, attempt_id: NodeAttemptId) -> ExecutionLease | None:
-        leases = list(self._state.leases.values()) + [
-            lease
-            for lease in self._staged_of("lease")
-            if isinstance(lease, ExecutionLease)
-        ]
-        for lease in leases:
+        for lease in self._view("leases").values():
             if lease.node_attempt_id == attempt_id:
-                return lease
+                return lease  # type: ignore[no-any-return]
         return None
 
     def list_permission_grants(
@@ -128,55 +146,86 @@ class InMemoryAttemptStore:
         return self._state.budgets.get(budget_id)
 
     def list_reservations(self, budget_id: BudgetId) -> tuple[Reservation, ...]:
-        values = list(self._state.reservations.values()) + [
-            r for r in self._staged_of("reservation") if isinstance(r, Reservation)
-        ]
-        return tuple(r for r in values if r.budget_id == budget_id)
+        return tuple(
+            r for r in self._view("reservations").values() if r.budget_id == budget_id
+        )
 
-    # writes ----------------------------------------------------------------
+    def get_reservation(self, reservation_id: ReservationId) -> Reservation | None:
+        return self._view("reservations").get(reservation_id)
+
+    def list_cost_allocations(self, budget_id: BudgetId) -> tuple[CostAllocation, ...]:
+        return tuple(
+            a for a in self._view("allocations").values() if a.budget_id == budget_id
+        )
+
+    def get_pricing_version(
+        self, pricing_version_id: PricingVersionId
+    ) -> PricingVersion | None:
+        return self._state.pricing_versions.get(pricing_version_id)
+
+    def get_resource_account(
+        self,
+        organization_id: OrganizationId,
+        resource_id: ResourceId,
+        account_type: ResourceAccountType,
+    ) -> ResourceAccount | None:
+        matches = sorted(
+            (
+                a
+                for a in self._state.accounts.values()
+                if a.organization_id == organization_id
+                and a.resource_id == resource_id
+                and a.account_type is account_type
+            ),
+            key=lambda a: a.resource_account_id.value,
+        )
+        return matches[0] if matches else None
+
+    def get_usage_report(self, usage_report_id: UsageReportId) -> UsageReport | None:
+        return self._view("usage_reports").get(usage_report_id)
+
+    # writes --------------------------------------------------------------------
     def save_workflow_run(self, run: WorkflowRun) -> None:
-        self._staged.append(("run", run))
+        self._stage("runs", run.workflow_run_id, run)
 
     def save_node_run(self, node_run: NodeRun) -> None:
-        self._staged.append(("node_run", node_run))
+        self._stage("node_runs", node_run.node_run_id, node_run)
 
     def add_attempt(self, attempt: NodeAttempt) -> None:
         for existing in self.list_attempts(attempt.node_run_id):
             if existing.attempt_number == attempt.attempt_number:
                 raise ValueError("duplicate (node_run_id, attempt_number)")
-        self._staged.append(("attempt", attempt))
+        self._stage("attempts", attempt.node_attempt_id, attempt)
+
+    def save_attempt(self, attempt: NodeAttempt) -> None:
+        self._stage("attempts", attempt.node_attempt_id, attempt)
 
     def add_lease(self, lease: ExecutionLease) -> None:
-        self._staged.append(("lease", lease))
+        self._stage("leases", lease.execution_lease_id, lease)
+
+    def save_lease(self, lease: ExecutionLease) -> None:
+        self._stage("leases", lease.execution_lease_id, lease)
 
     def add_reservation(self, reservation: Reservation) -> None:
-        self._staged.append(("reservation", reservation))
+        self._stage("reservations", reservation.reservation_id, reservation)
+
+    def save_reservation(self, reservation: Reservation) -> None:
+        self._stage("reservations", reservation.reservation_id, reservation)
 
     def add_governance_decision(self, decision: GovernanceDecision) -> None:
-        self._staged.append(("decision", decision))
+        self._stage("decisions", decision.governance_decision_id, decision)
+
+    def add_usage_report(self, report: UsageReport) -> None:
+        self._stage("usage_reports", report.usage_report_id, report)
+
+    def add_cost_allocation(self, allocation: CostAllocation) -> None:
+        self._stage("allocations", allocation.cost_allocation_id, allocation)
+
+    def add_transaction(self, transaction: EconomicTransaction) -> None:
+        self._stage("transactions", transaction.economic_transaction_id, transaction)
 
     def commit(self) -> None:
-        state = self._state
-        for _, value in self._staged:
-            if (
-                isinstance(value, GovernanceDecision)
-                and value.governance_decision_id in state.decisions
-            ):
-                raise ValueError("governance decisions are append-only")
-        for kind, value in self._staged:
-            if isinstance(value, WorkflowRun):
-                state.runs[value.workflow_run_id] = value
-            elif isinstance(value, NodeRun):
-                state.node_runs[value.node_run_id] = value
-            elif isinstance(value, NodeAttempt):
-                state.attempts[value.node_attempt_id] = value
-            elif isinstance(value, ExecutionLease):
-                state.leases[value.execution_lease_id] = value
-            elif isinstance(value, Reservation):
-                state.reservations[value.reservation_id] = value
-            elif isinstance(value, GovernanceDecision):
-                state.decisions[value.governance_decision_id] = value
-            else:  # pragma: no cover - defensive
-                raise TypeError(kind)
-        state.commits += 1
+        for name, key, value in self._staged:
+            getattr(self._state, name)[key] = value
+        self._state.commits += 1
         self._staged = []

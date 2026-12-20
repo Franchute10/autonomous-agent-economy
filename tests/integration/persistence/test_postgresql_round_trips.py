@@ -105,13 +105,18 @@ from aeos.workflows.domain import (
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "0002_execution_leases"
+HEAD_REVISION = "0003_usage_pricing_settlement"
 TEST_ORGANIZATION_ID = "org-pg"
 TEST_AGENT_DEFINITION_ID = "agent-definition-pg"
 TEST_INVOCATION_ID = "invocation-pg"
 TEST_EXACT_AGENT_DEFINITION_ID = "agent-definition-exact-pg"
 TEST_EXACT_INVOCATION_ID = "invocation-exact-pg"
 APPLICATION_TABLES = (
+    "cost_allocations",
+    "usage_items",
+    "usage_reports",
+    "pricing_rates",
+    "pricing_versions",
     "execution_leases",
     "agent_invocations",
     "agent_capabilities",

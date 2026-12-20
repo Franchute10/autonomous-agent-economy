@@ -159,3 +159,23 @@ class InvalidReservationState(DomainError):
 class InsufficientBudget(DomainError):
     def __init__(self, message: str) -> None:
         super().__init__("insufficient_budget", message)
+
+
+class InvalidUsageReport(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_usage_report", message)
+
+
+class InvalidPricingVersion(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_pricing_version", message)
+
+
+class UnpricedUsage(DomainError):
+    def __init__(self, unit: str) -> None:
+        super().__init__("unpriced_usage", f"no rate for usage unit {unit}")
+
+
+class SettlementError(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("settlement_error", message)

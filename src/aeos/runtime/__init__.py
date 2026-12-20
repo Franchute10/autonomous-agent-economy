@@ -1,5 +1,12 @@
 """Runtime contracts: executors now; scheduler, leases and recovery later."""
 
+from aeos.runtime.complete_attempt import (
+    AttemptCompletion,
+    AttemptCompletionError,
+    AttemptCompletionOutcome,
+    CompleteNodeAttempt,
+    complete_node_attempt,
+)
 from aeos.runtime.start_attempt import (
     AttemptStart,
     AttemptStartError,
@@ -7,7 +14,7 @@ from aeos.runtime.start_attempt import (
     StartNodeAttempt,
     start_node_attempt,
 )
-from aeos.runtime.ports import AttemptStartStore, Clock
+from aeos.runtime.ports import AttemptCompletionStore, AttemptStartStore, Clock
 from aeos.runtime.executor import (
     CodeExecutor,
     ExecutionOutcome,
@@ -17,6 +24,12 @@ from aeos.runtime.executor import (
 )
 
 __all__ = [
+    "AttemptCompletion",
+    "AttemptCompletionError",
+    "AttemptCompletionOutcome",
+    "AttemptCompletionStore",
+    "CompleteNodeAttempt",
+    "complete_node_attempt",
     "AttemptStart",
     "AttemptStartError",
     "AttemptStartOutcome",
