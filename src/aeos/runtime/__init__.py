@@ -1,4 +1,4 @@
-"""Runtime contracts: executors now; scheduler, leases and recovery later."""
+"""Runtime services: governed start, completion, WAIT/RESUME and executors."""
 
 from aeos.runtime.complete_attempt import (
     AttemptCompletion,
@@ -14,7 +14,21 @@ from aeos.runtime.start_attempt import (
     StartNodeAttempt,
     start_node_attempt,
 )
-from aeos.runtime.ports import AttemptCompletionStore, AttemptStartStore, Clock
+from aeos.runtime.ports import (
+    AttemptCompletionStore,
+    AttemptStartStore,
+    Clock,
+    WaitResumeStore,
+)
+from aeos.runtime.inbox import InboxDisposition, InboxEvent, InvalidInboxEvent
+from aeos.runtime.resume import (
+    ApprovalHandled,
+    ApprovalOutcome,
+    DecideApproval,
+    ResumeError,
+    decide_approval,
+    expire_waits,
+)
 from aeos.runtime.executor import (
     CodeExecutor,
     ExecutionOutcome,
@@ -37,6 +51,16 @@ __all__ = [
     "Clock",
     "StartNodeAttempt",
     "start_node_attempt",
+    "WaitResumeStore",
+    "InboxDisposition",
+    "InboxEvent",
+    "InvalidInboxEvent",
+    "ApprovalHandled",
+    "ApprovalOutcome",
+    "DecideApproval",
+    "ResumeError",
+    "decide_approval",
+    "expire_waits",
     "CodeExecutor",
     "ExecutionOutcome",
     "ExecutionRequest",

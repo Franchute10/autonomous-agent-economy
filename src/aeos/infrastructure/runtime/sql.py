@@ -1,4 +1,7 @@
-"""PostgreSQL ``AttemptStartStore`` (AEOS-RUN-002).
+"""PostgreSQL runtime store: attempt start, completion and WAIT/RESUME.
+
+One class implements ``AttemptStartStore`` (RUN-002),
+``AttemptCompletionStore`` (ECO-004) and ``WaitResumeStore`` (RUN-003).
 
 Wraps one ``SqlAlchemyUnitOfWork`` session so the whole start sequence is a
 single database transaction. Two locks serialize competing workers:
@@ -12,12 +15,17 @@ The unique ``(node_run_id, attempt_number)`` and ``execution_leases
 .node_attempt_id`` constraints remain the last line of defence.
 """
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Engine, select, update
 
 from aeos.core import (
+    ApprovalDecisionId,
+    ApprovalRequestId,
+    RoleId,
+    WaitConditionId,
     CostAllocationId,
     EconomicTransactionId,
     PricingVersionId,
@@ -45,6 +53,8 @@ from aeos.economics.domain.settlement import (
 )
 from aeos.economics.domain.transaction import EconomicTransaction
 from aeos.economics.domain.reservation import Reservation
+from aeos.governance.domain.approval import ApprovalDecision, ApprovalRequest
+from aeos.governance.domain.authorization import ApprovalRule
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.infrastructure.persistence import schema
@@ -63,6 +73,8 @@ from aeos.workflows.domain.definition import WorkflowDefinition
 from aeos.workflows.domain.lease import ExecutionLease
 from aeos.workflows.domain.node_run import NodeRun
 from aeos.workflows.domain.run import WorkflowRun
+from aeos.workflows.domain.wait import WaitCondition, WaitKind, WaitState
+from aeos.runtime.inbox import InboxDisposition, InboxEvent
 
 
 class SqlAlchemyAttemptStore:
@@ -299,7 +311,148 @@ class SqlAlchemyAttemptStore:
             row["provider_reference"],
         )
 
+    def list_approval_rules(
+        self, organization_id: OrganizationId, capability: PermissionCapability
+    ) -> tuple[ApprovalRule, ...]:
+        table = schema.approval_rules
+        rows = self._session.execute(
+            select(table)
+            .where(table.c.organization_id == id_value(organization_id))
+            .where(table.c.capability == capability.value)
+            .order_by(table.c.required_role_id)
+        ).mappings()
+        return tuple(
+            ApprovalRule(
+                organization_id,
+                capability,
+                RoleId(row["required_role_id"]),
+                version_ref(row["policy_subject"], row["policy_version"]),
+                row["approval_ttl"],
+            )
+            for row in rows
+        )
+
+    def get_approval_request(
+        self, request_id: ApprovalRequestId
+    ) -> ApprovalRequest | None:
+        return self._uow.approval_requests.get(request_id)
+
+    def get_approval_decision(
+        self, decision_id: ApprovalDecisionId
+    ) -> ApprovalDecision | None:
+        return self._uow.approval_decisions.get(decision_id)
+
+    def get_inbox_event(self, event_id: str) -> InboxEvent | None:
+        table = schema.inbox_events
+        row = (
+            self._session.execute(select(table).where(table.c.event_id == event_id))
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        return InboxEvent(
+            row["event_id"],
+            row["correlation_key"],
+            row["received_at"],
+            InboxDisposition(row["disposition"]),
+        )
+
+    def get_wait_by_correlation(self, correlation_key: str) -> WaitCondition | None:
+        table = schema.wait_conditions
+        row = (
+            self._session.execute(
+                select(table)
+                .where(table.c.correlation_key == correlation_key)
+                .with_for_update()
+            )
+            .mappings()
+            .first()
+        )
+        return None if row is None else _wait(row)
+
+    def list_due_waits(self, at: datetime) -> tuple[WaitCondition, ...]:
+        table = schema.wait_conditions
+        rows = self._session.execute(
+            select(table)
+            .where(table.c.state == WaitState.ACTIVE.value)
+            .where(table.c.deadline.is_not(None))
+            .where(table.c.deadline <= at)
+            .order_by(table.c.deadline, table.c.id)
+            .with_for_update(skip_locked=True)
+        ).mappings()
+        return tuple(_wait(row) for row in rows)
+
     # writes ----------------------------------------------------------------
+    def add_approval_request(self, request: ApprovalRequest) -> None:
+        self._uow.approval_requests.add(request)
+
+    def save_approval_request(self, request: ApprovalRequest) -> None:
+        table = schema.approval_requests
+        result = self._session.execute(
+            update(table)
+            .where(table.c.id == id_value(request.approval_request_id))
+            .values(state=request.state.value)
+        )
+        if int(getattr(result, "rowcount", -1)) != 1:
+            raise KeyError(request.approval_request_id)
+
+    def add_approval_decision(self, decision: ApprovalDecision) -> None:
+        self._uow.approval_decisions.add(decision)
+
+    def add_approval_rule(self, rule: ApprovalRule) -> None:
+        subject, version = version_columns(rule.policy_version)
+        self._session.execute(
+            schema.approval_rules.insert().values(
+                organization_id=id_value(rule.organization_id),
+                capability=rule.capability.value,
+                required_role_id=id_value(rule.required_role_id),
+                policy_subject=subject,
+                policy_version=version,
+                approval_ttl=rule.approval_ttl,
+            )
+        )
+
+    def add_wait_condition(self, wait: WaitCondition) -> None:
+        self._session.execute(
+            schema.wait_conditions.insert().values(
+                id=id_value(wait.wait_condition_id),
+                workflow_run_id=id_value(wait.workflow_run_id),
+                node_run_id=id_value(wait.node_run_id),
+                kind=wait.kind.value,
+                correlation_key=wait.correlation_key,
+                created_at=wait.created_at,
+                deadline=wait.deadline,
+                state=wait.state.value,
+                closed_at=wait.closed_at,
+                resolution=wait.resolution,
+            )
+        )
+
+    def save_wait_condition(self, wait: WaitCondition) -> None:
+        table = schema.wait_conditions
+        result = self._session.execute(
+            update(table)
+            .where(table.c.id == id_value(wait.wait_condition_id))
+            .values(
+                state=wait.state.value,
+                closed_at=wait.closed_at,
+                resolution=wait.resolution,
+            )
+        )
+        if int(getattr(result, "rowcount", -1)) != 1:
+            raise KeyError(wait.wait_condition_id)
+
+    def add_inbox_event(self, event: InboxEvent) -> None:
+        self._session.execute(
+            schema.inbox_events.insert().values(
+                event_id=event.event_id,
+                correlation_key=event.correlation_key,
+                received_at=event.received_at,
+                disposition=event.disposition.value,
+            )
+        )
+
     def save_workflow_run(self, run: WorkflowRun) -> None:
         self._uow.workflow_runs.save(run)
 
@@ -417,4 +570,19 @@ def _allocation(row: Any) -> CostAllocation:
         if row["economic_transaction_id"] is None
         else EconomicTransactionId(row["economic_transaction_id"]),
         row["allocated_at"],
+    )
+
+
+def _wait(row: Any) -> WaitCondition:
+    return WaitCondition(
+        WaitConditionId(row["id"]),
+        WorkflowRunId(row["workflow_run_id"]),
+        NodeRunId(row["node_run_id"]),
+        WaitKind(row["kind"]),
+        row["correlation_key"],
+        row["created_at"],
+        row["deadline"],
+        WaitState(row["state"]),
+        row["closed_at"],
+        row["resolution"],
     )

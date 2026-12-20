@@ -25,6 +25,7 @@ from aeos.workflows.domain.errors import (
 class WorkflowRunStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
+    WAITING = "waiting"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -64,8 +65,11 @@ class WorkflowRun:
         validate_order(created, started, finished)
         if self.status is WorkflowRunStatus.PENDING and started is not None:
             raise InvalidWorkflowRunState("started_at must be absent while PENDING")
-        if self.status is WorkflowRunStatus.RUNNING and started is None:
-            raise InvalidWorkflowRunState("RUNNING requires started_at")
+        if (
+            self.status in {WorkflowRunStatus.RUNNING, WorkflowRunStatus.WAITING}
+            and started is None
+        ):
+            raise InvalidWorkflowRunState("RUNNING and WAITING require started_at")
         if (
             self.status in {WorkflowRunStatus.SUCCEEDED, WorkflowRunStatus.FAILED}
             and started is None
@@ -108,7 +112,13 @@ class WorkflowRun:
                 WorkflowRunStatus.CANCELLED,
             },
             WorkflowRunStatus.RUNNING: {
+                WorkflowRunStatus.WAITING,
                 WorkflowRunStatus.SUCCEEDED,
+                WorkflowRunStatus.FAILED,
+                WorkflowRunStatus.CANCELLED,
+            },
+            WorkflowRunStatus.WAITING: {
+                WorkflowRunStatus.RUNNING,
                 WorkflowRunStatus.FAILED,
                 WorkflowRunStatus.CANCELLED,
             },
@@ -122,7 +132,11 @@ class WorkflowRun:
                 "a transition requires an explicit timestamp"
             )
         event_time = required_timestamp(at, "transition timestamp")
-        started = event_time if status is WorkflowRunStatus.RUNNING else self.started_at
+        started = (
+            event_time
+            if status is WorkflowRunStatus.RUNNING and self.started_at is None
+            else self.started_at
+        )
         finished = (
             event_time
             if status
@@ -134,6 +148,13 @@ class WorkflowRun:
             else self.finished_at
         )
         return replace(self, status=status, started_at=started, finished_at=finished)
+
+    def wait(self, at: datetime) -> "WorkflowRun":
+        """No node can run until a durable condition is met (RUN-003)."""
+        return self._transition(WorkflowRunStatus.WAITING, at)
+
+    def resume(self, at: datetime) -> "WorkflowRun":
+        return self._transition(WorkflowRunStatus.RUNNING, at)
 
     def start(self, at: datetime) -> "WorkflowRun":
         return self._transition(WorkflowRunStatus.RUNNING, at)

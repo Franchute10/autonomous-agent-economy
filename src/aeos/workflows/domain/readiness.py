@@ -40,6 +40,9 @@ class ReadinessVerdict(StrEnum):
     FAILED = "failed"
     """Nothing is ready or running and at least one node failed or was cancelled."""
 
+    WAITING = "waiting"
+    """Nothing is ready or running and at least one node awaits a condition."""
+
     STALLED = "stalled"
     """Pending nodes remain, none can start and nothing failed (e.g. a cycle)."""
 
@@ -54,6 +57,7 @@ class ReadinessReport:
     workflow_run_id: WorkflowRunId
     ready: tuple[NodeDefinitionId, ...]
     running: tuple[NodeDefinitionId, ...]
+    waiting_on_condition: tuple[NodeDefinitionId, ...]
     waiting_on_dependencies: tuple[NodeDefinitionId, ...]
     blocked: tuple[NodeDefinitionId, ...]
     succeeded: tuple[NodeDefinitionId, ...]
@@ -114,6 +118,7 @@ def evaluate_readiness(
         return tuple(n for n in node_ids if by_node[n] is status)
 
     running = having(NodeRunStatus.RUNNING)
+    on_condition = having(NodeRunStatus.WAITING)
     succeeded = having(NodeRunStatus.SUCCEEDED)
     failed = tuple(n for n in node_ids if by_node[n] in _FAILURE)
 
@@ -121,6 +126,8 @@ def evaluate_readiness(
         verdict = ReadinessVerdict.COMPLETED
     elif ready or running:
         verdict = ReadinessVerdict.ADVANCEABLE
+    elif on_condition:
+        verdict = ReadinessVerdict.WAITING
     elif failed:
         verdict = ReadinessVerdict.FAILED
     else:
@@ -130,6 +137,7 @@ def evaluate_readiness(
         workflow_run_id=workflow_run_id,
         ready=tuple(ready),
         running=running,
+        waiting_on_condition=on_condition,
         waiting_on_dependencies=tuple(waiting),
         blocked=tuple(n for n in node_ids if n in blocked),
         succeeded=succeeded,

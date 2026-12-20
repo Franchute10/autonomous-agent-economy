@@ -11,6 +11,8 @@ from datetime import datetime
 from typing import Protocol
 
 from aeos.core import (
+    ApprovalDecisionId,
+    ApprovalRequestId,
     BudgetId,
     PricingVersionId,
     ReservationId,
@@ -27,6 +29,8 @@ from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
 from aeos.economics.domain.reservation import Reservation
 from aeos.economics.domain.settlement import CostAllocation, PricingVersion, UsageReport
 from aeos.economics.domain.transaction import EconomicTransaction
+from aeos.governance.domain.approval import ApprovalDecision, ApprovalRequest
+from aeos.governance.domain.authorization import ApprovalRule
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.workflows.domain.attempt import NodeAttempt
@@ -34,6 +38,8 @@ from aeos.workflows.domain.definition import WorkflowDefinition
 from aeos.workflows.domain.lease import ExecutionLease
 from aeos.workflows.domain.node_run import NodeRun
 from aeos.workflows.domain.run import WorkflowRun
+from aeos.workflows.domain.wait import WaitCondition
+from aeos.runtime.inbox import InboxEvent
 
 
 class AttemptStartStore(Protocol):
@@ -64,6 +70,22 @@ class AttemptStartStore(Protocol):
     def list_cost_allocations(
         self, budget_id: BudgetId
     ) -> tuple[CostAllocation, ...]: ...
+
+    def list_approval_rules(
+        self, organization_id: OrganizationId, capability: PermissionCapability
+    ) -> tuple[ApprovalRule, ...]: ...
+
+    def get_approval_request(
+        self, request_id: ApprovalRequestId
+    ) -> ApprovalRequest | None: ...
+
+    def get_approval_decision(
+        self, decision_id: ApprovalDecisionId
+    ) -> ApprovalDecision | None: ...
+
+    def add_approval_request(self, request: ApprovalRequest) -> None: ...
+
+    def add_wait_condition(self, wait: WaitCondition) -> None: ...
 
     def save_workflow_run(self, run: WorkflowRun) -> None: ...
 
@@ -141,6 +163,50 @@ class AttemptCompletionStore(Protocol):
     def commit(self) -> None: ...
 
     def __enter__(self) -> "AttemptCompletionStore": ...
+
+    def __exit__(
+        self, exc_type: object, exc_value: object, traceback: object
+    ) -> None: ...
+
+
+class WaitResumeStore(Protocol):
+    """Unit of work for approval decisions and wait deadlines (RUN-003)."""
+
+    def get_inbox_event(self, event_id: str) -> InboxEvent | None: ...
+
+    def add_inbox_event(self, event: InboxEvent) -> None: ...
+
+    def get_approval_request(
+        self, request_id: ApprovalRequestId
+    ) -> ApprovalRequest | None: ...
+
+    def save_approval_request(self, request: ApprovalRequest) -> None: ...
+
+    def add_approval_decision(self, decision: ApprovalDecision) -> None: ...
+
+    def get_wait_by_correlation(self, correlation_key: str) -> WaitCondition | None: ...
+
+    def list_due_waits(self, at: datetime) -> tuple[WaitCondition, ...]: ...
+
+    def save_wait_condition(self, wait: WaitCondition) -> None: ...
+
+    def get_node_run(self, node_run_id: NodeRunId) -> NodeRun | None: ...
+
+    def get_workflow_run(self, run_id: WorkflowRunId) -> WorkflowRun | None: ...
+
+    def get_workflow_definition(
+        self, definition_id: WorkflowDefinitionId
+    ) -> WorkflowDefinition | None: ...
+
+    def list_node_runs(self, run_id: WorkflowRunId) -> tuple[NodeRun, ...]: ...
+
+    def save_node_run(self, node_run: NodeRun) -> None: ...
+
+    def save_workflow_run(self, run: WorkflowRun) -> None: ...
+
+    def commit(self) -> None: ...
+
+    def __enter__(self) -> "WaitResumeStore": ...
 
     def __exit__(
         self, exc_type: object, exc_value: object, traceback: object

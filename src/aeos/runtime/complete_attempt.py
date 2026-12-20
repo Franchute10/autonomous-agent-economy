@@ -190,6 +190,8 @@ def complete_node_attempt(
                     new_run = run.succeed(now)
                 elif verdict is ReadinessVerdict.FAILED:
                     new_run = run.fail(now)
+                elif verdict is ReadinessVerdict.WAITING:
+                    new_run = run.wait(now)
 
         store.add_usage_report(report)
         if settlement.transaction is not None:

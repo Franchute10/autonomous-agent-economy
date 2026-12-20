@@ -1,5 +1,38 @@
 # Workflow Definition Domain
 
+## RUN-003 waiting for human approval
+
+`NodeRunStatus.WAITING` and `WorkflowRunStatus.WAITING` mean "persisted,
+nothing running, resumable". Allowed transitions: node PENDING -> WAITING ->
+PENDING | CANCELLED; workflow RUNNING -> WAITING -> RUNNING | FAILED |
+CANCELLED. `evaluate_readiness` lists waiting nodes in
+`waiting_on_condition` and returns the WAITING verdict when nothing is ready
+or running but a node waits.
+
+Flow (all in `aeos.runtime`):
+
+1. An `ApprovalRule(organization, capability, required_role, policy, ttl)`
+   turns an ALLOW into REQUIRE_APPROVAL. `start_node_attempt` then writes, in
+   one unit of work, the decision, an `ApprovalRequest` (`<node_run>:approval`,
+   expires after the rule's ttl) and an ACTIVE `WaitCondition`
+   (`<node_run>:wait`, correlation `approval:<request>`), and parks the node.
+   No budget is reserved and no attempt exists while waiting.
+2. `decide_approval(DecideApproval(event_id, ...))` records the callback in
+   the inbox first. A repeated `event_id` returns DUPLICATE and writes
+   nothing; an unknown request is UNMATCHED; a decider without the required
+   role is UNAUTHORIZED; a callback after the wait closed or its deadline is
+   LATE. Only the first valid callback is APPLIED: APPROVE satisfies the wait
+   and returns the node to PENDING (the workflow to RUNNING); DENY cancels the
+   node and fails the workflow when nothing else can advance.
+3. The next `start_node_attempt` finds the recorded approval, governance
+   allows, and the attempt starts normally (reservation, attempt, lease).
+4. `expire_waits(clock)` times out overdue waits, expires the request,
+   cancels the node and re-evaluates the workflow.
+
+PostgreSQL serializes competing callbacks with `SELECT ... FOR UPDATE` on the
+wait row; `inbox_events.event_id` is the primary key, so a callback is stored
+at most once.
+
 ## RUN-002 governed attempt start
 
 `aeos.runtime.start_node_attempt(store_factory, clock, StartNodeAttempt)` runs

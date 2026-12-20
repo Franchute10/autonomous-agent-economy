@@ -72,12 +72,14 @@ def test_status_enums_are_exactly_minimal() -> None:
     assert set(WorkflowRunStatus) == {
         WorkflowRunStatus.PENDING,
         WorkflowRunStatus.RUNNING,
+        WorkflowRunStatus.WAITING,
         WorkflowRunStatus.SUCCEEDED,
         WorkflowRunStatus.FAILED,
         WorkflowRunStatus.CANCELLED,
     }
     assert set(NodeRunStatus) == {
         NodeRunStatus.PENDING,
+        NodeRunStatus.WAITING,
         NodeRunStatus.RUNNING,
         NodeRunStatus.SUCCEEDED,
         NodeRunStatus.FAILED,

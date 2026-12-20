@@ -129,3 +129,8 @@ class InvalidReadinessInput(DomainError):
 class InvalidExecutionLease(DomainError):
     def __init__(self, message: str) -> None:
         super().__init__("invalid_execution_lease", message)
+
+
+class InvalidWaitCondition(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_wait_condition", message)

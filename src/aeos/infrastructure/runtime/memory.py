@@ -1,7 +1,8 @@
 """In-memory runtime stores for tests and simulation profiles.
 
 ``InMemoryRuntimeState`` is the committed state. ``InMemoryAttemptStore``
-implements both ``AttemptStartStore`` and ``AttemptCompletionStore``: it stages
+implements ``AttemptStartStore``, ``AttemptCompletionStore`` and
+``WaitResumeStore``: it stages
 writes, applies them all on ``commit`` and discards them when left without
 commit. Like PostgreSQL it rejects a duplicate ``(node_run_id,
 attempt_number)`` and any rewrite of append-only facts (governance decisions,
@@ -9,9 +10,12 @@ usage reports, cost allocations, transactions).
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from aeos.core import (
+    ApprovalDecisionId,
+    ApprovalRequestId,
     BudgetId,
     CostAllocationId,
     EconomicTransactionId,
@@ -25,6 +29,7 @@ from aeos.core import (
     ResourceAccountId,
     ResourceId,
     UsageReportId,
+    WaitConditionId,
     WorkflowDefinitionId,
     WorkflowRunId,
 )
@@ -33,6 +38,8 @@ from aeos.economics.domain.budget import Budget
 from aeos.economics.domain.reservation import Reservation
 from aeos.economics.domain.settlement import CostAllocation, PricingVersion, UsageReport
 from aeos.economics.domain.transaction import EconomicTransaction
+from aeos.governance.domain.approval import ApprovalDecision, ApprovalRequest
+from aeos.governance.domain.authorization import ApprovalRule
 from aeos.governance.domain.decision import GovernanceDecision
 from aeos.governance.domain.permission import PermissionCapability, PermissionGrant
 from aeos.workflows.domain.attempt import NodeAttempt
@@ -40,6 +47,8 @@ from aeos.workflows.domain.definition import WorkflowDefinition
 from aeos.workflows.domain.lease import ExecutionLease
 from aeos.workflows.domain.node_run import NodeRun
 from aeos.workflows.domain.run import WorkflowRun
+from aeos.workflows.domain.wait import WaitCondition, WaitState
+from aeos.runtime.inbox import InboxEvent
 
 
 @dataclass
@@ -66,10 +75,26 @@ class InMemoryRuntimeState:
     transactions: dict[EconomicTransactionId, EconomicTransaction] = field(
         default_factory=dict
     )
+    approval_rules: list[ApprovalRule] = field(default_factory=list)
+    approval_requests: dict[ApprovalRequestId, ApprovalRequest] = field(
+        default_factory=dict
+    )
+    approval_decisions: dict[ApprovalDecisionId, ApprovalDecision] = field(
+        default_factory=dict
+    )
+    waits: dict[WaitConditionId, WaitCondition] = field(default_factory=dict)
+    inbox: dict[str, InboxEvent] = field(default_factory=dict)
     commits: int = 0
 
 
-_APPEND_ONLY = {"decisions", "usage_reports", "allocations", "transactions"}
+_APPEND_ONLY = {
+    "decisions",
+    "usage_reports",
+    "allocations",
+    "transactions",
+    "approval_decisions",
+    "inbox",
+}
 
 
 class InMemoryAttemptStore:
@@ -184,6 +209,46 @@ class InMemoryAttemptStore:
     def get_usage_report(self, usage_report_id: UsageReportId) -> UsageReport | None:
         return self._view("usage_reports").get(usage_report_id)
 
+    def list_approval_rules(
+        self, organization_id: OrganizationId, capability: PermissionCapability
+    ) -> tuple[ApprovalRule, ...]:
+        return tuple(
+            r
+            for r in self._state.approval_rules
+            if r.organization_id == organization_id and r.capability == capability
+        )
+
+    def get_approval_request(
+        self, request_id: ApprovalRequestId
+    ) -> ApprovalRequest | None:
+        return self._view("approval_requests").get(request_id)
+
+    def get_approval_decision(
+        self, decision_id: ApprovalDecisionId
+    ) -> ApprovalDecision | None:
+        return self._view("approval_decisions").get(decision_id)
+
+    def get_inbox_event(self, event_id: str) -> InboxEvent | None:
+        return self._view("inbox").get(event_id)
+
+    def get_wait_by_correlation(self, correlation_key: str) -> WaitCondition | None:
+        for wait in self._view("waits").values():
+            if wait.correlation_key == correlation_key:
+                return wait  # type: ignore[no-any-return]
+        return None
+
+    def list_due_waits(self, at: datetime) -> tuple[WaitCondition, ...]:
+        return tuple(
+            sorted(
+                (
+                    w
+                    for w in self._view("waits").values()
+                    if w.state is WaitState.ACTIVE and w.is_due_at(at)
+                ),
+                key=lambda w: (w.deadline, w.wait_condition_id.value),
+            )
+        )
+
     # writes --------------------------------------------------------------------
     def save_workflow_run(self, run: WorkflowRun) -> None:
         self._stage("runs", run.workflow_run_id, run)
@@ -223,6 +288,28 @@ class InMemoryAttemptStore:
 
     def add_transaction(self, transaction: EconomicTransaction) -> None:
         self._stage("transactions", transaction.economic_transaction_id, transaction)
+
+    def add_approval_request(self, request: ApprovalRequest) -> None:
+        if request.approval_request_id in self._view("approval_requests"):
+            raise ValueError("approval request already exists")
+        self._stage("approval_requests", request.approval_request_id, request)
+
+    def save_approval_request(self, request: ApprovalRequest) -> None:
+        self._stage("approval_requests", request.approval_request_id, request)
+
+    def add_approval_decision(self, decision: ApprovalDecision) -> None:
+        self._stage("approval_decisions", decision.approval_decision_id, decision)
+
+    def add_wait_condition(self, wait: WaitCondition) -> None:
+        if wait.wait_condition_id in self._view("waits"):
+            raise ValueError("wait condition already exists")
+        self._stage("waits", wait.wait_condition_id, wait)
+
+    def save_wait_condition(self, wait: WaitCondition) -> None:
+        self._stage("waits", wait.wait_condition_id, wait)
+
+    def add_inbox_event(self, event: InboxEvent) -> None:
+        self._stage("inbox", event.event_id, event)
 
     def commit(self) -> None:
         for name, key, value in self._staged:

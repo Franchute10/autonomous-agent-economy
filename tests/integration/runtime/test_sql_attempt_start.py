@@ -1,4 +1,4 @@
-"""RUN-002 against real PostgreSQL: atomicity, idempotency and races."""
+"""RUN-002/ECO-004/RUN-003 against real PostgreSQL: atomicity, idempotency, races."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +16,8 @@ from sqlalchemy.engine import Engine
 
 from aeos.core import (
     ActorKind,
+    ApprovalRequestId,
+    RoleId,
     ActorRef,
     BudgetId,
     CorrelationId,
@@ -39,6 +41,11 @@ from aeos.core import (
 from aeos.economics.domain import Budget, BudgetLimit, Resource
 from aeos.economics.domain.account import ResourceAccount, ResourceAccountType
 from aeos.economics.domain.settlement import PricingRate, PricingVersion
+from aeos.governance.domain.approval import (
+    ApprovalDecisionResult,
+    ApprovalRequestState,
+)
+from aeos.governance.domain.authorization import ApprovalRule
 from aeos.governance.domain import (
     PermissionCapability,
     PermissionGrant,
@@ -49,6 +56,10 @@ from aeos.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from aeos.infrastructure.runtime import SqlAlchemyAttemptStore
 from aeos.organization.domain import Organization, OrganizationStatus
 from aeos.runtime import (
+    ApprovalOutcome,
+    DecideApproval,
+    decide_approval,
+    expire_waits,
     AttemptCompletion,
     AttemptCompletionOutcome,
     AttemptStartOutcome,
@@ -59,6 +70,7 @@ from aeos.runtime import (
     start_node_attempt,
 )
 from aeos.workflows import (
+    WaitState,
     EdgeDefinition,
     NodeDefinition,
     NodeKind,
@@ -359,3 +371,142 @@ def test_two_node_workflow_settles_and_completes_on_postgres(engine: Engine) -> 
     assert Decimal(consumed) == Decimal("3.5")
     assert states == {"committed"}
     assert released == 2
+
+
+# -- RUN-003: approval waits ----------------------------------------------------
+APPROVER_ROLE = RoleId("role-approver-run003")
+APPROVER = ActorRef(OrganizationId("human-run003"), ActorKind.HUMAN)
+REQUEST = ApprovalRequestId("nr-a:approval")
+
+
+def seed_guarded(engine: Engine) -> None:
+    seed(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            schema.roles.insert().values(
+                id=APPROVER_ROLE.value, organization_id=ORG.value, name="approver"
+            )
+        )
+    with SqlAlchemyAttemptStore(engine) as store:
+        store.add_approval_rule(
+            ApprovalRule(
+                ORG,
+                CAP,
+                APPROVER_ROLE,
+                VersionRef("approval-policy", "1"),
+                timedelta(hours=1),
+            )
+        )
+        store.commit()
+
+
+class At:
+    def __init__(self, minutes: float) -> None:
+        self.minutes = minutes
+
+    def now(self) -> datetime:
+        return T0 + timedelta(minutes=self.minutes)
+
+
+def approval(
+    event: str, result: ApprovalDecisionResult = ApprovalDecisionResult.APPROVE
+) -> DecideApproval:
+    return DecideApproval(
+        event_id=event,
+        approval_request_id=REQUEST,
+        decided_by=APPROVER,
+        decision=result,
+        reason="reviewed",
+        trace=TraceContext(APPROVER, CorrelationId("corr"), IdempotencyKey(event)),
+        decider_roles=(APPROVER_ROLE,),
+    )
+
+
+def statuses(engine: Engine) -> tuple[NodeRunStatus, WorkflowRunStatus]:
+    with SqlAlchemyUnitOfWork(engine) as uow:
+        node_run = uow.node_runs.get(NodeRunId("nr-a"))
+        workflow_run = uow.workflow_runs.get(RUN)
+    assert node_run is not None and workflow_run is not None
+    return node_run.status, workflow_run.status
+
+
+def test_approval_wait_parks_resumes_and_dedupes(engine: Engine) -> None:
+    seed_guarded(engine)
+    store = lambda: SqlAlchemyAttemptStore(engine)  # noqa: E731
+    parked = start_node_attempt(store, Clock(), cmd("k1"))
+    assert parked.outcome is AttemptStartOutcome.AWAITING_APPROVAL
+    assert statuses(engine) == (NodeRunStatus.WAITING, WorkflowRunStatus.WAITING)
+    assert count(engine, schema.wait_conditions) == 1
+    assert count(engine, schema.approval_requests) == 1
+    assert count(engine, schema.reservations) == 0
+
+    handled = decide_approval(store, At(10), approval("evt-1"))
+    assert handled.outcome is ApprovalOutcome.RESUMED
+    assert statuses(engine) == (NodeRunStatus.PENDING, WorkflowRunStatus.RUNNING)
+    with SqlAlchemyAttemptStore(engine) as s:
+        request = s.get_approval_request(REQUEST)
+        wait = s.get_wait_by_correlation("approval:nr-a:approval")
+    assert request is not None and request.state is ApprovalRequestState.DECIDED
+    assert wait is not None and wait.state is WaitState.SATISFIED
+
+    again = decide_approval(store, At(11), approval("evt-1"))
+    assert again.outcome is ApprovalOutcome.DUPLICATE
+    assert count(engine, schema.inbox_events) == 1
+    assert count(engine, schema.approval_decisions) == 1
+
+    started = start_node_attempt(store, At(12), cmd("k2"))
+    assert started.outcome is AttemptStartOutcome.STARTED
+    assert count(engine, schema.node_attempts) == 1
+
+
+def test_approval_denial_fails_workflow(engine: Engine) -> None:
+    seed_guarded(engine)
+    store = lambda: SqlAlchemyAttemptStore(engine)  # noqa: E731
+    start_node_attempt(store, Clock(), cmd("k1"))
+    denied = decide_approval(
+        store, At(10), approval("evt-1", ApprovalDecisionResult.DENY)
+    )
+    assert denied.outcome is ApprovalOutcome.DENIED
+    assert statuses(engine) == (NodeRunStatus.CANCELLED, WorkflowRunStatus.FAILED)
+
+
+def test_expired_wait_times_out_once(engine: Engine) -> None:
+    seed_guarded(engine)
+    store = lambda: SqlAlchemyAttemptStore(engine)  # noqa: E731
+    start_node_attempt(store, Clock(), cmd("k1"))
+    assert expire_waits(store, At(30)) == ()
+    closed = expire_waits(store, At(120))
+    assert [w.state for w in closed] == [WaitState.TIMED_OUT]
+    assert expire_waits(store, At(180)) == ()
+    assert statuses(engine) == (NodeRunStatus.CANCELLED, WorkflowRunStatus.FAILED)
+    with SqlAlchemyAttemptStore(engine) as s:
+        request = s.get_approval_request(REQUEST)
+    assert request is not None and request.state is ApprovalRequestState.EXPIRED
+    late = decide_approval(store, At(200), approval("evt-late"))
+    assert late.outcome is ApprovalOutcome.LATE
+
+
+def test_competing_callbacks_apply_exactly_once(engine: Engine) -> None:
+    seed_guarded(engine)
+    store = lambda: SqlAlchemyAttemptStore(engine)  # noqa: E731
+    start_node_attempt(store, Clock(), cmd("k1"))
+    barrier = threading.Barrier(4)
+
+    def attempt(index: int) -> ApprovalOutcome:
+        barrier.wait()
+        result = (
+            ApprovalDecisionResult.APPROVE
+            if index % 2 == 0
+            else ApprovalDecisionResult.DENY
+        )
+        return decide_approval(store, At(10), approval(f"evt-{index}", result)).outcome
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        outcomes = list(pool.map(attempt, range(4)))
+    applied = [
+        o for o in outcomes if o in {ApprovalOutcome.RESUMED, ApprovalOutcome.DENIED}
+    ]
+    assert len(applied) == 1
+    assert outcomes.count(ApprovalOutcome.LATE) == 3
+    assert count(engine, schema.approval_decisions) == 1
+    assert count(engine, schema.inbox_events) == 4

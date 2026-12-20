@@ -15,6 +15,7 @@ from aeos.workflows.domain.errors import InvalidNodeRunState, InvalidNodeRunTran
 
 class NodeRunStatus(StrEnum):
     PENDING = "pending"
+    WAITING = "waiting"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -44,7 +45,10 @@ class NodeRun:
         started = timestamp(self.started_at, "started_at")
         finished = timestamp(self.finished_at, "finished_at")
         validate_order(created, started, finished)
-        if self.status is NodeRunStatus.PENDING and started is not None:
+        if (
+            self.status in {NodeRunStatus.PENDING, NodeRunStatus.WAITING}
+            and started is not None
+        ):
             raise InvalidNodeRunState("started_at must be absent before RUNNING")
         if self.status is NodeRunStatus.RUNNING and started is None:
             raise InvalidNodeRunState("RUNNING requires started_at")
@@ -85,7 +89,12 @@ class NodeRun:
         self, status: NodeRunStatus, at: datetime | None = None
     ) -> "NodeRun":
         allowed = {
-            NodeRunStatus.PENDING: {NodeRunStatus.RUNNING, NodeRunStatus.CANCELLED},
+            NodeRunStatus.PENDING: {
+                NodeRunStatus.RUNNING,
+                NodeRunStatus.WAITING,
+                NodeRunStatus.CANCELLED,
+            },
+            NodeRunStatus.WAITING: {NodeRunStatus.PENDING, NodeRunStatus.CANCELLED},
             NodeRunStatus.RUNNING: {
                 NodeRunStatus.SUCCEEDED,
                 NodeRunStatus.FAILED,
@@ -113,6 +122,14 @@ class NodeRun:
             else self.finished_at
         )
         return replace(self, status=status, started_at=started, finished_at=finished)
+
+    def wait(self, at: datetime) -> "NodeRun":
+        """Park a not-yet-started node on a durable WaitCondition (RUN-003)."""
+        return self._transition(NodeRunStatus.WAITING, at)
+
+    def resume(self, at: datetime) -> "NodeRun":
+        """Return a waiting node to PENDING so readiness can schedule it."""
+        return self._transition(NodeRunStatus.PENDING, at)
 
     def start(self, at: datetime) -> "NodeRun":
         return self._transition(NodeRunStatus.RUNNING, at)

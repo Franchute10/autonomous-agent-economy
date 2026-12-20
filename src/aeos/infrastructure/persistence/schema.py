@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    Interval,
     MetaData,
     Numeric,
     PrimaryKeyConstraint,
@@ -142,7 +143,7 @@ governance_decision_policies = Table(
         ForeignKey("governance_decisions.id", ondelete="CASCADE"),
         primary_key=True,
     ),
-    Column("ordinal", Integer, nullable=False),
+    Column("ordinal", Integer, primary_key=True),
     Column("version_subject", VERSION, nullable=False),
     Column("version", VERSION, nullable=False),
 )
@@ -661,3 +662,43 @@ agent_invocations = Table(
 
 
 __all__ = ["metadata"]
+
+
+# AEOS-RUN-003: approval waits ------------------------------------------------
+approval_rules = Table(
+    "approval_rules",
+    metadata,
+    Column(
+        "organization_id",
+        ID,
+        ForeignKey("organizations.id"),
+        primary_key=True,
+    ),
+    Column("capability", String(255), primary_key=True),
+    Column("required_role_id", ID, ForeignKey("roles.id"), primary_key=True),
+    Column("policy_subject", VERSION, nullable=False),
+    Column("policy_version", VERSION, nullable=False),
+    Column("approval_ttl", Interval, nullable=False),
+)
+wait_conditions = Table(
+    "wait_conditions",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("workflow_run_id", ID, ForeignKey("workflow_runs.id"), nullable=False),
+    Column("node_run_id", ID, ForeignKey("node_runs.id"), nullable=False),
+    Column("kind", String(32), nullable=False),
+    Column("correlation_key", String(255), nullable=False, unique=True),
+    Column("created_at", TS, nullable=False),
+    Column("deadline", TS),
+    Column("state", String(32), nullable=False),
+    Column("closed_at", TS),
+    Column("resolution", String(4000)),
+)
+inbox_events = Table(
+    "inbox_events",
+    metadata,
+    Column("event_id", String(255), primary_key=True),
+    Column("correlation_key", String(255), nullable=False),
+    Column("received_at", TS, nullable=False),
+    Column("disposition", String(32), nullable=False),
+)
