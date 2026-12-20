@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -11,7 +12,7 @@ from aeos.starter.diagnostico.diagnostico import diagnosticar
 from aeos.starter.diagnostico.inspeccion import inspeccionar
 from aeos.starter.diagnostico.perfil import Canal, Perfil, Rubro
 from aeos.starter.diagnostico.plan import armar_plan, personalizar
-from aeos.starter.diagnostico.render import a_html
+from aeos.starter.diagnostico.render import a_html, a_pdf
 
 
 def _bool(valor: str | None) -> bool | None:
@@ -52,7 +53,12 @@ def main(argv: list[str] | None = None) -> int:
         help="personalizar con Claude (requiere ANTHROPIC_API_KEY)",
     )
     ap.add_argument("--llamado", help="texto del llamado a la versión de pago")
-    ap.add_argument("-o", "--salida", default="plan.html")
+    ap.add_argument(
+        "-o",
+        "--salida",
+        default="diagnostico.pdf",
+        help="archivo .pdf (lo que se envía al cliente) o .html (con botón de copiar)",
+    )
     ap.add_argument(
         "--json", action="store_true", help="imprimir también el resultado en JSON"
     )
@@ -90,8 +96,18 @@ def main(argv: list[str] | None = None) -> int:
             from aeos.starter.diagnostico.modelo import ClaudeModelo
 
             plan = personalizar(plan, ClaudeModelo())
-    Path(a.salida).write_text(a_html(plan, web, llamado=a.llamado), encoding="utf-8")
-    print(f"Plan guardado en {a.salida} ({len(plan.brechas)} hallazgos)")
+    html = a_html(plan, web, llamado=a.llamado)
+    salida = Path(a.salida)
+    if salida.suffix.lower() == ".pdf":
+        try:
+            a_pdf(html, salida)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            salida = salida.with_suffix(".html")
+            print(f"Aviso: no se pudo generar el PDF ({error}).", file=sys.stderr)
+            salida.write_text(html, encoding="utf-8")
+    else:
+        salida.write_text(html, encoding="utf-8")
+    print(f"Diagnóstico guardado en {salida} ({len(plan.brechas)} hallazgos)")
     if a.json:
         print(json.dumps(asdict(plan), ensure_ascii=False, default=str, indent=2))
     return 0

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -338,3 +339,40 @@ def test_cada_brecha_trae_un_prompt_con_los_datos_del_negocio() -> None:
     html = a_html(armar_plan(p, brechas))
     assert "Arréglalo tú mismo con IA" in html
     assert html.count("Copiar prompt") >= len(brechas)
+
+
+def test_html_tiene_resumen_y_horizonte_de_30_dias() -> None:
+    from datetime import date
+
+    p = perfil(canales=frozenset())
+    html = a_html(armar_plan(p, diagnosticar(p)), fecha=date(2026, 12, 20))
+    assert "Empieza hoy" in html and "Tu hoja de ruta de 30 días" in html
+    assert "Volvemos a revisar el 19/01/2027" in html
+    assert "Al día 30 deberías tener" in html
+
+
+def test_cli_sin_navegador_entrega_html(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AEOS_CHROME", str(tmp_path / "no-existe"))
+    salida = tmp_path / "diag.pdf"
+    args = ["--nombre", "Bodega Rosita", "--rubro", "comercio", "--ciudad", "Chiclayo"]
+    args += ["--producto", "Abarrotes", "--cliente", "bodegas", "-o", str(salida)]
+    assert main(args) == 0
+    assert not salida.exists()
+    assert "Bodega Rosita" in salida.with_suffix(".html").read_text(encoding="utf-8")
+
+
+def test_cli_genera_pdf_con_chrome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aeos.starter.diagnostico.render import buscar_navegador
+
+    candidato = os.environ.get("AEOS_CHROME") or buscar_navegador()
+    if not candidato or not Path(candidato).exists():
+        pytest.skip("No hay Chrome ni Chromium en este entorno")
+    salida = tmp_path / "diag.pdf"
+    args = ["--nombre", "Clínica Sonrisa", "--rubro", "salud", "--ciudad", "Chiclayo"]
+    args += ["--producto", "Ortodoncia", "--cliente", "familias", "-o", str(salida)]
+    assert main(args) == 0
+    assert salida.read_bytes().startswith(b"%PDF")

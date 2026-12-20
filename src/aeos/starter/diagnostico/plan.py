@@ -152,7 +152,7 @@ class ModeloTexto(Protocol):
 def armar_plan(perfil: Perfil, brechas: tuple[Brecha, ...]) -> PlanMarketing:
     altas = [b for b in brechas if b.prioridad is Prioridad.ALTA]
     basicas = tuple(
-        f"{b.titulo}: {b.accion}" for b in (altas or list(brechas))[:3]
+        f"Resolver: {b.titulo.lower()}." for b in (altas or list(brechas))[:3]
     ) or ("Revisa que tu WhatsApp Business tenga catálogo, horario y ubicación.",)
     semanas = (
         Semana(1, "Arreglar lo básico que hoy te hace perder ventas", basicas),
