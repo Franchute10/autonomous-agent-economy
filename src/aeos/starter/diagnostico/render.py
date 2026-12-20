@@ -74,7 +74,7 @@ h1{{font-size:28px;margin:0 0 4px}}h2{{font-size:20px;margin:32px 0 12px}}h3{{fo
 .kicker{{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:600}}
 table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}}
 th,td{{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}}th{{font-size:12px;color:var(--muted);font-weight:600;background:#F3F4F6}}
-.pill{{color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}}
+.pill{{color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}
 .card{{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}}.card ul{{padding-left:18px;margin:0}}
 .msg{{background:#ECFDF5;border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}}
