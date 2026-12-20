@@ -62,6 +62,10 @@ class Brecha:
     fuente: str
     esfuerzo: str
     area: str = "Ventas"
+    prompt: str | None = None
+    """Entregable que se pide a la IA, si difiere del estándar para este id."""
+    datos: str | None = None
+    """Datos ya conocidos que el prompt debe usar."""
 
 
 def diagnosticar(

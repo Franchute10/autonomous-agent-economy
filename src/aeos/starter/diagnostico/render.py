@@ -5,6 +5,7 @@ from html import escape
 
 from aeos.starter.diagnostico.inspeccion import InspeccionWeb
 from aeos.starter.diagnostico.plan import PlanMarketing
+from aeos.starter.diagnostico.prompts import prompt_arreglo
 
 _COLOR = {3: "#C2410C", 2: "#B45309", 1: "#4B5563"}
 
@@ -34,6 +35,12 @@ def a_html(
             for b in plan.brechas
         )
         or "<tr><td colspan='5'>No encontramos brechas con la información disponible.</td></tr>"
+    )
+    prompts = "".join(
+        f"<div class='card prompt'><div class='kicker'>{i}. {e(b.titulo)}</div>"
+        f"<pre>{e(prompt_arreglo(b, p))}</pre>"
+        "<button type='button' class='copiar'>Copiar prompt</button></div>"
+        for i, b in enumerate(plan.brechas, 1)
     )
     semanas = "".join(
         f"<div class='card'><div class='kicker'>Semana {s.numero}</div><h3>{e(s.objetivo)}</h3>"
@@ -79,6 +86,9 @@ th,td{{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px so
 .card{{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}}.card ul{{padding-left:18px;margin:0}}
 .msg{{background:#ECFDF5;border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px}}
 .cta{{margin-top:32px;background:var(--accent);color:#fff;border-radius:10px;padding:20px 24px}}.cta h2{{margin-top:0}}
+pre{{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#F3F4F6;border-radius:6px;padding:10px 12px;margin:8px 0}}
+.prompt{{margin-bottom:12px}}.copiar{{border:1px solid var(--accent);color:var(--accent);background:#fff;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}}
+@media print{{.copiar{{display:none}}}}
 footer{{margin-top:32px;font-size:12px;color:var(--muted)}}
 p,td{{overflow-wrap:anywhere}}
 @media (max-width:640px){{h1{{font-size:24px}}table,tbody,tr,td{{display:block;width:100%}}thead{{display:none}}tr{{padding:10px 0;border-bottom:1px solid var(--line)}}td{{border:none;padding:4px 14px}}.nowrap{{white-space:normal}}}}
@@ -90,6 +100,9 @@ p,td{{overflow-wrap:anywhere}}
 <p>{estado_web}</p>
 <h2>Lo que hoy te puede estar costando ventas</h2>
 <table><thead><tr><th>Prioridad</th><th>Hallazgo</th><th>Qué hacer</th><th>Tiempo</th><th>Fuente</th></tr></thead><tbody>{filas}</tbody></table>
+<h2>Arréglalo tú mismo con IA</h2>
+<p class="muted">Copia cada prompt y pégalo en ChatGPT, Claude o Gemini. Ya lleva los datos de tu negocio y pide el arreglo listo para usar.</p>
+{prompts}
 <h2>Tu plan de 30 días</h2><div class="grid">{semanas}</div>
 <h2>Calendario de contenido</h2>
 <table><thead><tr><th>Cuándo</th><th>Formato</th><th>Idea</th></tr></thead><tbody>{calendario}</tbody></table>
@@ -97,4 +110,7 @@ p,td{{overflow-wrap:anywhere}}
 <h2>Qué medir cada semana</h2><ul>{metricas}</ul>
 {cta}
 <footer>Este diagnóstico usa solo lo que se observa en la portada de tu web y lo que nos contaste.{ia} No estima ventas ni garantiza resultados.</footer>
-</main></body></html>"""
+</main><script>
+document.querySelectorAll('.copiar').forEach(function(b){{b.addEventListener('click',function(){{
+var t=b.previousElementSibling.textContent;navigator.clipboard.writeText(t).then(function(){{b.textContent='Copiado';setTimeout(function(){{b.textContent='Copiar prompt'}},1500)}})}})}});
+</script></body></html>"""

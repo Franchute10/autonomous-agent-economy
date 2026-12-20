@@ -323,3 +323,18 @@ def test_detecta_whatsapp_abierto_con_javascript() -> None:
         ),
     )
     assert web.tiene(Senal.WHATSAPP)
+
+
+def test_cada_brecha_trae_un_prompt_con_los_datos_del_negocio() -> None:
+    from aeos.starter.diagnostico import prompt_arreglo
+
+    p = perfil(canales=frozenset(), sitio_web="ferresol.pe")
+    brechas = diagnosticar(p)
+    assert brechas
+    for b in brechas:
+        texto = prompt_arreglo(b, p)
+        assert "Ferretería Sol" in texto and "Lima" in texto
+        assert b.titulo in texto and "corchetes" in texto
+    html = a_html(armar_plan(p, brechas))
+    assert "Arréglalo tú mismo con IA" in html
+    assert html.count("Copiar prompt") >= len(brechas)
