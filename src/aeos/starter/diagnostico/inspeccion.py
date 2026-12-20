@@ -64,6 +64,15 @@ _RUTA_LOGIN = re.compile(
 )
 
 
+# Botones que abren WhatsApp con JavaScript o enlaces a wa.me dentro de scripts:
+# el auditor solo ve enlaces <a href>, y estos casos son comunes en webs peruanas.
+_WHATSAPP_EXTRA = re.compile(
+    r"data-whatsapp|wa\.me/|api\.whatsapp\.com|whatsapp://"
+    r"|<(?:a|button)\b[^>]*>[^<]{0,80}whatsapp",
+    re.I,
+)
+
+
 class Fetcher(Protocol):
     def fetch(self, url: str) -> FetchResult: ...
 
@@ -134,6 +143,8 @@ def inspeccionar(
     final = resultado.final_url or url
     if final.startswith("https://"):
         senales.add(Senal.HTTPS)
+    if _WHATSAPP_EXTRA.search(resultado.body):
+        senales.add(Senal.WHATSAPP)
     if _PASSWORD.search(resultado.body) or _RUTA_LOGIN.search(final):
         senales.add(Senal.LOGIN)
     return InspeccionWeb(

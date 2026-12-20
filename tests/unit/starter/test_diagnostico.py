@@ -306,3 +306,20 @@ def test_html_muestra_los_cuatro_mensajes() -> None:
     html = a_html(armar_plan(p, diagnosticar(p)))
     assert "Tus 4 mensajes de WhatsApp" in html
     assert html.count("class='msg'") == 4
+
+
+def test_detecta_whatsapp_abierto_con_javascript() -> None:
+    html = (
+        "<html><head><title>Ladrillos</title></head><body>"
+        '<button class="wa-float" type="button" data-whatsapp="">Consultar</button>'
+        "</body></html>"
+    )
+    web = inspeccionar(
+        "https://ladrillos.pe",
+        FetcherFalso(
+            FetchResult(
+                "https://ladrillos.pe", "https://ladrillos.pe", 200, 300, html, 90
+            )
+        ),
+    )
+    assert web.tiene(Senal.WHATSAPP)
