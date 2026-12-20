@@ -1,5 +1,33 @@
 # Workflow Definition Domain
 
+## RUN-002 governed attempt start
+
+`aeos.runtime.start_node_attempt(store_factory, clock, StartNodeAttempt)` runs
+steps 1–6 of the mandatory pre-execution sequence as one unit of work:
+eligibility (readiness for a `PENDING` node; retry only after a failed or
+cancelled last attempt for a `RUNNING` node), governance
+(`aeos.governance.domain.authorization.authorize_capability`, which returns a
+durable `GovernanceDecision`, `ALLOW` or `DENY`), economics
+(`aeos.economics.domain.availability.reserve`, which counts active and
+committed reservations against the budget limit) and workflows (start the
+workflow/node runs, create attempt N as `RUNNING` and its `ExecutionLease`).
+
+Outcomes: `STARTED`, `ALREADY_STARTED` (same idempotency key replayed),
+`NOT_READY`, `ALREADY_RUNNING` (active lease), `RECOVERY_REQUIRED` (running
+attempt without an active lease, left to RUN-005), `DENIED` and
+`BUDGET_EXHAUSTED`. A denial or exhausted budget still commits the governance
+decision and nothing else. Attempt, lease and reservation identities derive
+from the node run and attempt number, so retries of the same command cannot
+duplicate work.
+
+Adapters: `InMemoryAttemptStore` (tests/simulation) and
+`SqlAlchemyAttemptStore` (PostgreSQL), which locks the node run and the budget
+row with `SELECT … FOR UPDATE` and relies on the unique
+`(node_run_id, attempt_number)` and `execution_leases.node_attempt_id`
+constraints. Migration `0002_execution_leases` adds the lease table.
+`REQUIRE_APPROVAL`/WAIT (RUN-003), settlement (ECO-004) and recovery of
+expired leases (RUN-005) remain out of scope.
+
 ## RUN-001 readiness evaluation and fake executor
 
 `evaluate_readiness(definition, node_runs)` is a pure domain function in

@@ -154,3 +154,8 @@ class InvalidReservationState(DomainError):
         super().__init__(
             "invalid_reservation_state", "reservation lifecycle transition is invalid"
         )
+
+
+class InsufficientBudget(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("insufficient_budget", message)

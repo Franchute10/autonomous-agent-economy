@@ -20,6 +20,8 @@ from aeos.workflows.domain import (
     InvalidWorkflowRunState,
     InvalidWorkflowRunTransition,
     InvalidReadinessInput,
+    InvalidExecutionLease,
+    ExecutionLease,
     MissingEdgeSourceNode,
     MissingEdgeTargetNode,
     MissingEntryNode,
@@ -76,4 +78,6 @@ __all__ = [
     "ReadinessReport",
     "ReadinessVerdict",
     "evaluate_readiness",
+    "ExecutionLease",
+    "InvalidExecutionLease",
 ]

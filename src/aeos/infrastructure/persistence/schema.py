@@ -490,6 +490,24 @@ node_attempts = Table(
     CheckConstraint("attempt_number >= 1", name="positive_attempt_number"),
 )
 
+execution_leases = Table(
+    "execution_leases",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column(
+        "node_attempt_id",
+        ID,
+        ForeignKey("node_attempts.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("owner", String(255), nullable=False),
+    Column("acquired_at", TS, nullable=False),
+    Column("expires_at", TS, nullable=False),
+    Column("released_at", TS),
+    CheckConstraint("expires_at > acquired_at", name="positive_duration"),
+)
+
 agent_definitions = Table(
     "agent_definitions",
     metadata,

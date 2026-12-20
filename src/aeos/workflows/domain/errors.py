@@ -124,3 +124,8 @@ class InvalidAttemptNumber(DomainError):
 class InvalidReadinessInput(DomainError):
     def __init__(self, message: str) -> None:
         super().__init__("invalid_readiness_input", message)
+
+
+class InvalidExecutionLease(DomainError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_execution_lease", message)

@@ -25,12 +25,14 @@ from aeos.workflows.domain.errors import (
     InvalidWorkflowRunState,
     InvalidWorkflowRunTransition,
     InvalidReadinessInput,
+    InvalidExecutionLease,
 )
 from aeos.workflows.domain.node import NodeDefinition, NodeKind
 from aeos.workflows.domain.definition import WorkflowDefinition
 from aeos.workflows.domain.attempt import NodeAttempt, NodeAttemptStatus
 from aeos.workflows.domain.node_run import NodeRun, NodeRunStatus
 from aeos.workflows.domain.run import WorkflowRun, WorkflowRunStatus
+from aeos.workflows.domain.lease import ExecutionLease
 from aeos.workflows.domain.readiness import (
     ReadinessReport,
     ReadinessVerdict,
@@ -74,4 +76,6 @@ __all__ = [
     "ReadinessReport",
     "ReadinessVerdict",
     "evaluate_readiness",
+    "ExecutionLease",
+    "InvalidExecutionLease",
 ]

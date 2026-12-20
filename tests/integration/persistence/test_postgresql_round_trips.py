@@ -105,13 +105,14 @@ from aeos.workflows.domain import (
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "0001_initial_persistence"
+HEAD_REVISION = "0002_execution_leases"
 TEST_ORGANIZATION_ID = "org-pg"
 TEST_AGENT_DEFINITION_ID = "agent-definition-pg"
 TEST_INVOCATION_ID = "invocation-pg"
 TEST_EXACT_AGENT_DEFINITION_ID = "agent-definition-exact-pg"
 TEST_EXACT_INVOCATION_ID = "invocation-exact-pg"
 APPLICATION_TABLES = (
+    "execution_leases",
     "agent_invocations",
     "agent_capabilities",
     "agent_definitions",
@@ -199,6 +200,7 @@ def _assert_migrated_schema(engine: Engine) -> None:
         "agent_definitions",
         "agent_invocations",
         "node_attempts",
+        "execution_leases",
     ):
         assert inspector.has_table(table_name)
 
