@@ -9,6 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from aeos.starter.diagnostico.diagnostico import diagnosticar
+from aeos.starter.diagnostico.competencia import comparar
 from aeos.starter.diagnostico.inspeccion import inspeccionar
 from aeos.starter.diagnostico.maps import FichaMaps
 from aeos.starter.diagnostico.perfil import Canal, Perfil, Rubro
@@ -50,6 +51,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--ficha",
         help="JSON con la ficha de Google Maps (resultado de firecrawl-maps o claves en español)",
+    )
+    ap.add_argument(
+        "--competidores",
+        help="JSON con la lista de negocios de la misma búsqueda de Maps (rubro en el distrito)",
+    )
+    ap.add_argument(
+        "--zona", help="distrito o zona de la comparación (por defecto, --ciudad)"
     )
     ap.add_argument(
         "--html",
@@ -119,7 +127,19 @@ def main(argv: list[str] | None = None) -> int:
         if perfil.sitio_web
         else None
     )
-    plan = armar_plan(perfil, diagnosticar(perfil, web, ficha))
+    competencia = None
+    if ficha is not None and a.competidores:
+        try:
+            lista = json.loads(Path(a.competidores).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        if isinstance(lista, dict):
+            lista = lista.get("results", [])
+        competencia = comparar(
+            ficha, (FichaMaps.desde_dict(d) for d in lista), a.zona or perfil.ciudad
+        )
+    plan = armar_plan(perfil, diagnosticar(perfil, web, ficha, competencia))
     if a.ia:
         if not os.environ.get("ANTHROPIC_API_KEY"):
             print(
@@ -130,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             from aeos.starter.diagnostico.modelo import ClaudeModelo
 
             plan = personalizar(plan, ClaudeModelo())
-    html = a_html(plan, web, llamado=a.llamado, ficha=ficha)
+    html = a_html(plan, web, llamado=a.llamado, ficha=ficha, competencia=competencia)
     salida = Path(a.salida)
     if salida.suffix.lower() == ".pdf":
         try:

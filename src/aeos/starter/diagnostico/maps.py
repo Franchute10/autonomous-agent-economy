@@ -13,6 +13,8 @@ from typing import Any
 @dataclass(frozen=True, slots=True)
 class FichaMaps:
     nombre: str | None = None
+    id: str | None = None
+    """place_id o feature_id de Maps, para no confundir negocios con el mismo nombre."""
     telefono: str | None = None
     """Como lo muestra Maps, p. ej. "(01) 5709743" o "998 186 179"."""
     telefono_e164: str | None = None
@@ -56,6 +58,7 @@ class FichaMaps:
         resenas = campo("review_count", "resenas")
         return cls(
             nombre=campo("name", "nombre"),
+            id=campo("place_id", "feature_id", "id"),
             telefono=campo("phone", "telefono"),
             telefono_e164=campo("phone_e164", "telefono_e164"),
             nota=float(nota) if nota is not None else None,

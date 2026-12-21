@@ -1,5 +1,6 @@
 """Diagnóstico comercial y plan de marketing de 30 días para MYPE (versión gratuita)."""
 
+from aeos.starter.diagnostico.competencia import Comparacion, comparar
 from aeos.starter.diagnostico.diagnostico import Brecha, Prioridad, diagnosticar
 from aeos.starter.diagnostico.inspeccion import InspeccionWeb, Senal, inspeccionar
 from aeos.starter.diagnostico.maps import FichaMaps
@@ -11,6 +12,7 @@ from aeos.starter.diagnostico.plan import PlanMarketing, armar_plan
 __all__ = [
     "Brecha",
     "Canal",
+    "Comparacion",
     "FichaMaps",
     "InspeccionWeb",
     "MensajeWhatsApp",
@@ -20,6 +22,7 @@ __all__ = [
     "Rubro",
     "Senal",
     "armar_plan",
+    "comparar",
     "diagnosticar",
     "inspeccionar",
     "mensajes_para",

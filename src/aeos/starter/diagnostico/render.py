@@ -8,13 +8,15 @@ dueño quiere el botón de copiar los prompts.
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 import tempfile
 from datetime import date
 from html import escape
 from pathlib import Path
 
 from aeos.starter.diagnostico.diagnostico import Brecha, Prioridad
-from aeos.starter.diagnostico.inspeccion import InspeccionWeb, Senal
+from aeos.starter.diagnostico.inspeccion import InspeccionWeb, Senal, es_movil_pe
+from aeos.starter.diagnostico.competencia import Comparacion
 from aeos.starter.diagnostico.maps import FichaMaps
 from aeos.starter.diagnostico.plan import PlanMarketing
 from aeos.starter.diagnostico.prompts import prompt_arreglo
@@ -44,6 +46,7 @@ def a_html(
     fecha: date | None = None,
     llamado: str | None = None,
     ficha: FichaMaps | None = None,
+    competencia: Comparacion | None = None,
 ) -> str:
     p = plan.perfil
     e = escape
@@ -77,6 +80,7 @@ def a_html(
             " No encontramos problemas graves: este plan se enfoca en convertir más "
             "consultas en ventas."
         )
+    zona = _zona(competencia, e)
     hoy = (
         "".join(
             f"<li><b>{e(b.titulo)}.</b> {e(b.accion)} "
@@ -146,7 +150,7 @@ h1{{font-size:28px;margin:0 0 4px}}h2{{font-size:19px;margin:30px 0 6px;break-af
 .cifras{{display:flex;gap:8px;margin-top:8px}}.cifra{{flex:1;text-align:center;border-radius:8px;padding:8px 4px;color:#fff;font-size:12px;font-weight:600}}.cifra b{{display:block;font-size:22px}}
 table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line)}}
 th,td{{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line)}}th{{font-size:11px;color:var(--muted);font-weight:600;background:#F3F4F6}}
-tr{{break-inside:avoid}}
+tr{{break-inside:avoid}}tr.propia td{{background:#ECFDF5;font-weight:600}}
 .pill{{color:#fff;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;white-space:nowrap}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}}
 .card,.paso{{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;break-inside:avoid}}.card ul,.paso ul{{padding-left:18px;margin:0}}
@@ -180,6 +184,7 @@ table,tbody,tr,td{{display:block;width:100%}}thead{{display:none}}tr{{padding:8p
 <h2>1. Lo que hoy te puede estar costando clientes</h2>
 <table><thead><tr><th>Prioridad</th><th>Hallazgo</th><th>Qué hacer</th></tr></thead><tbody>{filas}</tbody></table>
 
+{zona}
 <h2>2. Tu hoja de ruta de 30 días</h2>
 <div class="ruta">{semanas}</div>
 <div class="meta30"><b>Al día 30 deberías tener:</b> los hallazgos de prioridad alta resueltos, las 12 publicaciones hechas, los 4 mensajes de WhatsApp en uso y estas cifras anotadas cada semana:<ul>{metricas}</ul></div>
@@ -200,6 +205,39 @@ table,tbody,tr,td{{display:block;width:100%}}thead{{display:none}}tr{{padding:8p
 document.querySelectorAll('.copiar').forEach(function(b){{b.addEventListener('click',function(){{
 var t=b.previousElementSibling.textContent;navigator.clipboard.writeText(t).then(function(){{b.textContent='Copiado';setTimeout(function(){{b.textContent='Copiar prompt'}},1500)}})}})}});
 </script></body></html>"""
+
+
+def _zona(comp: Comparacion | None, e: Callable[[str], str]) -> str:
+    """Tabla con el negocio y sus competidores más reseñados de la zona."""
+
+    if comp is None or not comp.suficiente:
+        return ""
+    propia = comp.propia
+    puesto = comp.puesto_resenas
+    if puesto == 1:
+        frase = f"Eres el negocio con más reseñas de los {comp.total} que revisamos en {e(comp.zona)}. Cuida esa ventaja: responde cada reseña."
+    else:
+        frase = f"En reseñas estás en el puesto {puesto} de {comp.total} negocios de tu rubro en {e(comp.zona)}."
+
+    def celda_tel(f: FichaMaps) -> str:
+        t = f.telefono_e164 or f.telefono
+        if not t:
+            return "Sin teléfono"
+        return "Celular" if es_movil_pe(t) else "Fijo"
+
+    filas = "".join(
+        f"<tr{' class=propia' if f is propia else ''}><td>{e(f.nombre or '—')}"
+        f"{' <b>(tú)</b>' if f is propia else ''}</td>"
+        f"<td>{'' if f.nota is None else f'{f.nota:.1f}'}</td><td>{f.resenas or 0}</td>"
+        f"<td>{celda_tel(f)}</td><td>{'Sí' if f.sitio_web else 'No'}</td></tr>"
+        for f in comp.filas()
+    )
+    return (
+        f"<div class='bloque'><h2>Tú frente a tu competencia</h2><p class='muted'>{frase} "
+        "Datos públicos de Google Maps.</p>"
+        "<table><thead><tr><th>Negocio</th><th>Nota</th><th>Reseñas</th>"
+        f"<th>Teléfono en Maps</th><th>Enlace</th></tr></thead><tbody>{filas}</tbody></table></div>"
+    )
 
 
 def _mas_30(fecha: date) -> date:

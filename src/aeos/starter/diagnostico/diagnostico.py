@@ -7,6 +7,7 @@ contaste"). No se estiman ventas ni ingresos.
 from dataclasses import dataclass
 from enum import IntEnum
 
+from aeos.starter.diagnostico.competencia import Comparacion
 from aeos.starter.diagnostico.inspeccion import (
     InspeccionWeb,
     Senal,
@@ -80,6 +81,7 @@ def diagnosticar(
     perfil: Perfil,
     web: InspeccionWeb | None = None,
     ficha: FichaMaps | None = None,
+    competencia: Comparacion | None = None,
 ) -> tuple[Brecha, ...]:
     """Devuelve las brechas ordenadas por prioridad y luego por esfuerzo.
 
@@ -163,6 +165,8 @@ def diagnosticar(
 
     if ficha is not None and ficha.encontrada:
         brechas.extend(_brechas_maps(perfil, ficha, web))
+        if competencia is not None and competencia.suficiente:
+            brechas = _con_competencia(brechas, competencia)
     if web is not None:
         brechas.extend(_brechas_web(perfil, web))
     elif Canal.WEB in perfil.canales:
@@ -285,6 +289,58 @@ def _brechas_maps(
                 Prioridad.BAJA,
                 EN_MAPS,
                 "5 minutos",
+                "Marketing",
+            )
+        )
+    return out
+
+
+def _con_competencia(brechas: list[Brecha], comp: Comparacion) -> list[Brecha]:
+    """Cambia los hallazgos genéricos de reseñas por la comparación con la zona."""
+
+    propia = comp.propia
+    resenas = propia.resenas or 0
+    mediana = comp.mediana_resenas
+    lider = comp.lider
+    out = list(brechas)
+    if mediana >= 20 and resenas < mediana / 2:
+        out = [b for b in out if b.id != "maps-pocas-resenas"]
+        out.append(
+            Brecha(
+                "competencia-resenas",
+                f"Tus competidores en {comp.zona} tienen {mediana:.0f} reseñas; tú, {resenas}",
+                f"{lider.nombre} tiene {lider.resenas}. En el mapa el cliente compara "
+                "y elige al que ve más recomendado, aunque esté más lejos.",
+                f"Pide reseña a cada cliente contento esta semana; la meta es pasar de "
+                f"{resenas} a {int(mediana)} en 60 días.",
+                Prioridad.ALTA if resenas < mediana / 5 else Prioridad.MEDIA,
+                EN_MAPS,
+                "10 minutos al día",
+                "Marketing",
+                prompt="Dame el mensaje de WhatsApp para pedir reseña en Google con el enlace directo, "
+                "cuándo enviarlo después de cada venta y cómo responder a cada reseña.",
+                datos=f"Tengo {resenas} reseñas; mis competidores de la zona tienen {mediana:.0f} "
+                f"(el que más, {lider.resenas}).",
+            )
+        )
+    mediana_nota = comp.mediana_nota
+    if (
+        propia.nota is not None
+        and mediana_nota is not None
+        and resenas >= 5
+        and propia.nota <= mediana_nota - 0.3
+        and not any(b.id == "maps-nota-baja" for b in out)
+    ):
+        out.append(
+            Brecha(
+                "competencia-nota",
+                f"Tu nota ({propia.nota:.1f}) está debajo de la de tu zona ({mediana_nota:.1f})",
+                "Al lado de negocios mejor calificados, el cliente duda aunque tu precio sea mejor.",
+                "Lee tus últimas 10 reseñas, responde con calma las negativas ofreciendo una "
+                "solución y corrige lo que se repita.",
+                Prioridad.MEDIA,
+                EN_MAPS,
+                "30 minutos",
                 "Marketing",
             )
         )

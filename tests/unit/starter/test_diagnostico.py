@@ -593,3 +593,141 @@ def test_ficha_vacia_extranjera_o_con_pocas_resenas_no_exagera() -> None:
     ]
     assert "maps-telefono-fijo" not in ids and "maps-nota-baja" not in ids
     assert "maps-pocas-resenas" in ids
+
+
+def _ficha(nombre: str, resenas: int, nota: float = 4.6, **extra: Any) -> Any:
+    from aeos.starter.diagnostico import FichaMaps
+
+    return FichaMaps.desde_dict(
+        {
+            "name": nombre,
+            "place_id": nombre,
+            "phone_e164": "+51998186179",
+            "rating": nota,
+            "review_count": resenas,
+            "website": "https://x.pe",
+            **extra,
+        }
+    )
+
+
+def test_comparacion_quita_al_propio_duplicados_y_cadenas() -> None:
+    from aeos.starter.diagnostico import comparar
+
+    propia = _ficha("Ferretería Sol", 12)
+    comp = comparar(
+        propia,
+        [
+            propia,
+            _ficha("Ferretería Luna", 80),
+            _ficha("Ferretería Luna", 80),
+            _ficha("Mega Plaza", 5000, categories=["Centro comercial"]),
+            _ficha("Hiper Ahorro", 3000),
+            _ficha("Ferretería Estrella", 60),
+            _ficha("Ferretería Norte", 40, nota=4.9),
+        ],
+        "Los Olivos",
+    )
+    assert [c.nombre for c in comp.competidores] == [
+        "Ferretería Luna",
+        "Ferretería Estrella",
+        "Ferretería Norte",
+    ]
+    assert comp.suficiente and comp.puesto_resenas == 4 and comp.mediana_resenas == 60
+    ids = {b.id: b for b in diagnosticar(perfil(), None, propia, comp)}
+    brecha = ids["competencia-resenas"]
+    assert "Los Olivos" in brecha.titulo and "Ferretería Luna" in brecha.por_que
+    assert "maps-pocas-resenas" not in ids
+    html = a_html(
+        armar_plan(perfil(), tuple(ids.values())), ficha=propia, competencia=comp
+    )
+    assert "Tú frente a tu competencia" in html and "(tú)" in html
+    assert "Mega Plaza" not in html
+
+
+def test_lider_de_la_zona_y_pocos_competidores() -> None:
+    from aeos.starter.diagnostico import comparar
+
+    propia = _ficha("Ferretería Sol", 300)
+    comp = comparar(propia, [_ficha(f"F{i}", 20 + i) for i in range(4)], "Comas")
+    assert comp.puesto_resenas == 1
+    assert not any(
+        b.id.startswith("competencia")
+        for b in diagnosticar(perfil(), None, propia, comp)
+    )
+    assert "con más reseñas" in a_html(
+        armar_plan(perfil(), ()), ficha=propia, competencia=comp
+    )
+    corta = comparar(propia, [_ficha("F1", 900), _ficha("F2", 900)], "Comas")
+    assert not corta.suficiente
+    assert "Tú frente" not in a_html(
+        armar_plan(perfil(), ()), ficha=propia, competencia=corta
+    )
+
+
+def test_cli_con_competidores(tmp_path: Path) -> None:
+    import json as _json
+
+    ficha = tmp_path / "ficha.json"
+    ficha.write_text(
+        _json.dumps(
+            {
+                "name": "Ferretería Sol",
+                "place_id": "sol",
+                "phone_e164": "+51998186179",
+                "rating": 4.5,
+                "review_count": 5,
+                "website": "https://ferresol.pe",
+            }
+        ),
+        encoding="utf-8",
+    )
+    comp = tmp_path / "comp.json"
+    comp.write_text(
+        _json.dumps(
+            {
+                "results": [
+                    {
+                        "name": f"F{i}",
+                        "place_id": f"f{i}",
+                        "review_count": 50 + i,
+                        "rating": 4.6,
+                    }
+                    for i in range(5)
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    portada = tmp_path / "portada.html"
+    portada.write_text(HTML_BUENO, encoding="utf-8")
+    salida = tmp_path / "plan.html"
+    assert (
+        main(
+            [
+                "--nombre",
+                "Ferretería Sol",
+                "--rubro",
+                "construccion",
+                "--ciudad",
+                "Lima",
+                "--zona",
+                "Los Olivos",
+                "--producto",
+                "Materiales",
+                "--cliente",
+                "maestros",
+                "--ficha",
+                str(ficha),
+                "--competidores",
+                str(comp),
+                "--html",
+                str(portada),
+                "-o",
+                str(salida),
+            ]
+        )
+        == 0
+    )
+    contenido = salida.read_text(encoding="utf-8")
+    assert "Tus competidores en Los Olivos tienen 52 reseñas; tú, 5" in contenido
