@@ -7,6 +7,7 @@ from lead_engine.application.website import FetchResult
 
 from aeos.starter.diagnostico import (
     Canal,
+    InspeccionWeb,
     Perfil,
     Prioridad,
     Rubro,
@@ -391,7 +392,9 @@ def test_cli_genera_pdf_con_chrome(
     assert salida.read_bytes().startswith(b"%PDF")
 
 
-def _web(html: str, url: str = "https://negocio.pe", nombre: str | None = None):
+def _web(
+    html: str, url: str = "https://negocio.pe", nombre: str | None = None
+) -> InspeccionWeb:
     return inspeccionar(
         url,
         fetcher=FetcherFalso(FetchResult(url, url, 200, 500, html, len(html))),
