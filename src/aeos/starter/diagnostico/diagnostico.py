@@ -7,11 +7,18 @@ contaste"). No se estiman ventas ni ingresos.
 from dataclasses import dataclass
 from enum import IntEnum
 
-from aeos.starter.diagnostico.inspeccion import InspeccionWeb, Senal
+from aeos.starter.diagnostico.inspeccion import (
+    InspeccionWeb,
+    Senal,
+    es_movil_pe,
+    plataforma_de,
+)
+from aeos.starter.diagnostico.maps import FichaMaps
 from aeos.starter.diagnostico.perfil import Canal, Perfil, Rubro
 
 OBSERVADO = "Observado en tu web"
 DECLARADO = "Según lo que nos contaste"
+EN_MAPS = "Observado en tu ficha de Google Maps"
 
 _LOCALES = {
     Rubro.RESTAURANTE,
@@ -69,14 +76,26 @@ class Brecha:
 
 
 def diagnosticar(
-    perfil: Perfil, web: InspeccionWeb | None = None
+    perfil: Perfil,
+    web: InspeccionWeb | None = None,
+    ficha: FichaMaps | None = None,
 ) -> tuple[Brecha, ...]:
-    """Devuelve las brechas ordenadas por prioridad y luego por esfuerzo."""
+    """Devuelve las brechas ordenadas por prioridad y luego por esfuerzo.
+
+    Nunca afirma que falte algo que no se pudo comprobar: si la web muestra
+    WhatsApp, no se dice "no vendes por WhatsApp" aunque el dueño no lo marcara.
+    """
 
     brechas: list[Brecha] = []
     local = perfil.rubro in _LOCALES
+    whatsapp_visto = web is not None and web.tiene(Senal.WHATSAPP)
+    en_maps = Canal.GOOGLE_MAPS in perfil.canales or ficha is not None
 
-    if Canal.WHATSAPP not in perfil.canales:
+    if (
+        perfil.canales_declarados
+        and Canal.WHATSAPP not in perfil.canales
+        and not whatsapp_visto
+    ):
         brechas.append(
             Brecha(
                 "sin-whatsapp",
@@ -112,7 +131,7 @@ def diagnosticar(
                 "15 minutos al día",
             )
         )
-    if local and Canal.GOOGLE_MAPS not in perfil.canales:
+    if local and perfil.canales_declarados and not en_maps:
         brechas.append(
             Brecha(
                 "sin-google-maps",
@@ -141,6 +160,8 @@ def diagnosticar(
             )
         )
 
+    if ficha is not None:
+        brechas.extend(_brechas_maps(perfil, ficha, web))
     if web is not None:
         brechas.extend(_brechas_web(perfil, web))
     elif Canal.WEB in perfil.canales:
@@ -165,12 +186,159 @@ def _busqueda(perfil: Perfil) -> str:
     return f"{perfil.producto_principal.lower()} en {perfil.ciudad}"
 
 
+def _brechas_maps(
+    perfil: Perfil, ficha: FichaMaps, web: InspeccionWeb | None
+) -> list[Brecha]:
+    out: list[Brecha] = []
+    telefono = ficha.telefono_e164 or ficha.telefono
+    if not telefono:
+        out.append(
+            Brecha(
+                "maps-sin-telefono",
+                "Tu ficha de Google Maps no tiene teléfono",
+                "Quien te encuentra en el mapa no tiene cómo llamarte ni escribirte.",
+                "Agrega en tu Perfil de Empresa en Google un celular con WhatsApp.",
+                Prioridad.ALTA,
+                EN_MAPS,
+                "10 minutos",
+                "Marketing",
+            )
+        )
+    elif not es_movil_pe(telefono):
+        out.append(
+            Brecha(
+                "maps-telefono-fijo",
+                "Tu ficha de Google Maps solo muestra un teléfono fijo",
+                f"Con el {ficha.telefono or telefono} nadie puede escribirte por WhatsApp desde el mapa, "
+                "y es ahí donde la mayoría prefiere consultar.",
+                "Pon como teléfono principal de tu ficha un celular con WhatsApp Business "
+                "y deja el fijo como secundario.",
+                Prioridad.ALTA,
+                EN_MAPS,
+                "10 minutos",
+                "Marketing",
+            )
+        )
+    plataforma = plataforma_de(ficha.sitio_web) if ficha.sitio_web else None
+    if plataforma == "la página para crear un perfil de Google":
+        out.append(
+            Brecha(
+                "maps-enlace-roto",
+                "El enlace “Sitio web” de tu ficha está mal puesto",
+                "Lleva a la página para crear un perfil de Google, no a tu negocio: "
+                "quien hace clic no encuentra nada tuyo.",
+                "Cambia el sitio web de tu ficha por tu web o por tu enlace wa.me/51TUNÚMERO.",
+                Prioridad.ALTA,
+                EN_MAPS,
+                "5 minutos",
+                "Marketing",
+            )
+        )
+    elif not ficha.sitio_web and web is None:
+        out.append(
+            Brecha(
+                "maps-sin-enlace",
+                "Tu ficha de Google Maps no tiene enlace",
+                "El botón “Sitio web” es el camino más corto para que te escriban.",
+                "Si no tienes web, pon tu enlace wa.me/51TUNÚMERO con un mensaje prellenado.",
+                Prioridad.MEDIA,
+                EN_MAPS,
+                "5 minutos",
+                "Marketing",
+            )
+        )
+    if ficha.nota is not None and ficha.resenas and ficha.nota < 4.0:
+        out.append(
+            Brecha(
+                "maps-nota-baja",
+                f"Tu nota en Google es {ficha.nota:.1f} de 5",
+                "Al comparar en el mapa, la gente descarta primero a los de menos de 4 estrellas.",
+                "Responde con calma cada reseña negativa ofreciendo una solución "
+                "y pide reseña a tus clientes contentos de esta semana.",
+                Prioridad.ALTA,
+                EN_MAPS,
+                "20 minutos al día",
+                "Marketing",
+            )
+        )
+    if ficha.resenas is not None and ficha.resenas < 20:
+        out.append(
+            Brecha(
+                "maps-pocas-resenas",
+                f"Tienes {ficha.resenas} reseña{'s' if ficha.resenas != 1 else ''} en Google",
+                "Con pocas reseñas, el cliente elige al vecino que tiene más, aunque seas mejor.",
+                "Pide reseña por WhatsApp a 10 clientes que ya te compraron, con el enlace directo a tu ficha.",
+                Prioridad.MEDIA,
+                EN_MAPS,
+                "30 minutos",
+                "Marketing",
+            )
+        )
+    if ficha.tiene_horario is False:
+        out.append(
+            Brecha(
+                "maps-sin-horario",
+                "Tu ficha de Google Maps no tiene horario",
+                "Google muestra “Horario no disponible” y el cliente no sabe si vas a atender.",
+                "Agrega tu horario de atención en tu Perfil de Empresa.",
+                Prioridad.BAJA,
+                EN_MAPS,
+                "5 minutos",
+                "Marketing",
+            )
+        )
+    return out
+
+
+def _brecha_plataforma(web: InspeccionWeb) -> Brecha:
+    if web.plataforma == "la página para crear un perfil de Google":
+        return Brecha(
+            "maps-enlace-roto",
+            "El enlace a tu web está mal puesto",
+            "Lleva a la página para crear un perfil de Google, no a tu negocio.",
+            "Cambia el enlace por tu web o por tu enlace wa.me/51TUNÚMERO.",
+            Prioridad.ALTA,
+            OBSERVADO,
+            "5 minutos",
+            "Marketing",
+        )
+    return Brecha(
+        "sin-web-propia",
+        f"No tienes web propia: tu enlace lleva a {web.plataforma}",
+        "Sirve para empezar, pero Google casi no muestra esas páginas cuando alguien "
+        "busca lo que vendes, y no puedes poner ahí tu catálogo con precios.",
+        "Cuando estés listo, arma una página sencilla con tus productos, ubicación y "
+        "botón de WhatsApp; mientras tanto, asegúrate de que el enlace abra tu WhatsApp.",
+        Prioridad.BAJA,
+        OBSERVADO,
+        "1 día",
+        "Marketing",
+    )
+
+
 def _brechas_web(perfil: Perfil, web: InspeccionWeb) -> list[Brecha]:
+    if web.plataforma:
+        return [_brecha_plataforma(web)]
+    if web.sin_revisar:
+        return [
+            Brecha(
+                "web-sin-respuesta",
+                "No pudimos abrir tu web",
+                "Puede ser algo pasajero, pero si a ti tampoco te abre, tus clientes "
+                "pensarán que el negocio cerró.",
+                "Ábrela desde tu celular con datos móviles. Si no carga, revisa con tu "
+                "proveedor el dominio y el hosting.",
+                Prioridad.MEDIA,
+                OBSERVADO,
+                "10 minutos",
+                "Marketing",
+            )
+        ]
     if not web.cargo:
         return [
             Brecha(
                 "web-no-carga",
-                "Tu web no cargó cuando la revisamos",
+                f"Tu web respondió con un error ({web.estado_http})",
                 "Un cliente que encuentra una web caída suele pensar que el negocio cerró.",
                 "Revisa el dominio y el hosting; mientras tanto, pon tu enlace de WhatsApp como contacto principal en redes.",
                 Prioridad.ALTA,
@@ -179,7 +347,38 @@ def _brechas_web(perfil: Perfil, web: InspeccionWeb) -> list[Brecha]:
                 "Marketing",
             )
         ]
+    if web.tiene(Senal.AJENA):
+        return [
+            Brecha(
+                "web-ajena",
+                "Tu dominio está mostrando otro sitio",
+                f"Quien entra a {web.url_final or web.url} ve “{web.titulo or 'otro contenido'}” "
+                "en vez de tu negocio. Suele pasar cuando el dominio venció o la web fue hackeada.",
+                "Revisa hoy con quien te hizo la web o con tu proveedor de dominio; mientras "
+                "tanto, quita ese enlace de tu ficha de Google y de tus redes.",
+                Prioridad.ALTA,
+                OBSERVADO,
+                "1 a 2 horas",
+                "Marketing",
+            )
+        ]
     out: list[Brecha] = []
+    fijos = [
+        n for n in web.numeros_whatsapp if n.startswith("51") and not es_movil_pe(n)
+    ]
+    if fijos and not any(es_movil_pe(n) for n in web.numeros_whatsapp):
+        out.append(
+            Brecha(
+                "whatsapp-a-fijo",
+                "Tu botón de WhatsApp lleva a un teléfono fijo",
+                f"El enlace apunta al +{fijos[0]}, que no puede tener WhatsApp: "
+                "quien hace clic no logra escribirte.",
+                "Cambia el enlace a wa.me/51 + tu celular con WhatsApp Business.",
+                Prioridad.ALTA,
+                OBSERVADO,
+                "10 minutos",
+            )
+        )
     if web.tiene(Senal.LOGIN):
         out.append(
             Brecha(
@@ -219,7 +418,7 @@ def _brechas_web(perfil: Perfil, web: InspeccionWeb) -> list[Brecha]:
                 "Marketing",
             )
         )
-    if not web.tiene(Senal.HTTPS):
+    if not web.tiene(Senal.HTTPS) and not web.copia:
         out.append(
             Brecha(
                 "web-sin-https",

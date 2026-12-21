@@ -34,6 +34,19 @@ _ENTREGABLE: dict[str, str] = {
     "web-sin-horario": "Dame un bloque de horario de atención para el pie de página. "
     + _WEB,
     "web-sin-descripcion": "Dame 3 opciones de título (máx. 60 caracteres) y de meta descripción (máx. 155) y las etiquetas HTML listas para pegar en el <head>.",
+    "web-sin-respuesta": "Dime cómo comprobar si mi web está caída (desde el celular, con datos) y qué revisar con mi proveedor de dominio y hosting.",
+    "web-ajena": "Mi dominio muestra otro sitio (posible hackeo o dominio vencido). Dame los pasos, en orden, para recuperarlo y protegerlo, y el mensaje para pedirle ayuda a quien me hizo la web.",
+    "whatsapp-a-fijo": "Dame el enlace wa.me correcto con un mensaje prellenado y el bloque HTML del botón. "
+    + _WEB,
+    "sin-web-propia": "Dame la estructura y los textos de una web de una sola página (qué vendo, productos con precio “desde”, ubicación, horario y botón de WhatsApp). "
+    + _WEB,
+    "maps-sin-telefono": "Dame los pasos para agregar mi celular con WhatsApp a mi Perfil de Empresa en Google.",
+    "maps-telefono-fijo": "Dame los pasos para poner mi celular con WhatsApp como teléfono principal en mi Perfil de Empresa en Google y dejar el fijo como secundario.",
+    "maps-enlace-roto": "Dame los pasos para corregir el sitio web de mi Perfil de Empresa en Google y el enlace wa.me con mensaje prellenado que puedo usar si no tengo web.",
+    "maps-sin-enlace": "Dame el enlace wa.me con mensaje prellenado para poner como sitio web en mi Perfil de Empresa en Google y los pasos para agregarlo.",
+    "maps-nota-baja": "Dame 3 respuestas modelo para reseñas negativas (amables, sin discutir y ofreciendo solución) y el mensaje de WhatsApp para pedir reseña a clientes contentos.",
+    "maps-pocas-resenas": "Dame el mensaje de WhatsApp para pedir una reseña en Google (corto y con el enlace) y cuándo enviarlo después de cada venta.",
+    "maps-sin-horario": "Dame los pasos para agregar mi horario, incluidos feriados, en mi Perfil de Empresa en Google.",
     "web-sin-redes": "Dame los íconos con enlace a mis redes para el pie de página, en SVG dentro del mismo código. "
     + _WEB,
 }

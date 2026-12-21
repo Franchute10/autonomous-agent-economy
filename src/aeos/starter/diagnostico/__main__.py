@@ -10,6 +10,7 @@ from pathlib import Path
 
 from aeos.starter.diagnostico.diagnostico import diagnosticar
 from aeos.starter.diagnostico.inspeccion import inspeccionar
+from aeos.starter.diagnostico.maps import FichaMaps
 from aeos.starter.diagnostico.perfil import Canal, Perfil, Rubro
 from aeos.starter.diagnostico.plan import armar_plan, personalizar
 from aeos.starter.diagnostico.render import a_html, a_pdf
@@ -40,7 +41,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ciudad", required=True)
     ap.add_argument("--producto", required=True, help="producto o servicio principal")
     ap.add_argument("--cliente", required=True, help="cliente ideal")
-    ap.add_argument("--canales", default="", help=",".join(c.value for c in Canal))
+    ap.add_argument(
+        "--canales",
+        default=None,
+        help=",".join(c.value for c in Canal)
+        + ". Si no se pasa, no se afirma que falte ningún canal.",
+    )
+    ap.add_argument(
+        "--ficha",
+        help="JSON con la ficha de Google Maps (resultado de firecrawl-maps o claves en español)",
+    )
+    ap.add_argument(
+        "--html",
+        help="copia de la portada ya descargada, para revisar la web sin conectarse",
+    )
     ap.add_argument("--web")
     ap.add_argument("--ticket", type=float, help="ticket promedio en soles")
     ap.add_argument("--meta")
@@ -65,27 +79,47 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     try:
-        canales = frozenset(Canal(c.strip()) for c in a.canales.split(",") if c.strip())
+        declarados = a.canales is not None
+        canales = frozenset(
+            Canal(c.strip()) for c in (a.canales or "").split(",") if c.strip()
+        )
+        ficha = (
+            FichaMaps.desde_dict(json.loads(Path(a.ficha).read_text(encoding="utf-8")))
+            if a.ficha
+            else None
+        )
+        web_url = a.web or (ficha.sitio_web if ficha else None)
         perfil = Perfil(
             nombre=a.nombre,
             rubro=Rubro(a.rubro),
             ciudad=a.ciudad,
             producto_principal=a.producto,
             cliente_ideal=a.cliente,
-            canales=canales | ({Canal.WEB} if a.web else set()),
-            sitio_web=a.web,
+            canales=canales
+            | ({Canal.WEB} if web_url else set())
+            | ({Canal.GOOGLE_MAPS} if ficha else set()),
+            sitio_web=web_url,
             ticket_promedio_soles=a.ticket,
             meta=a.meta,
             responde_en_menos_de_1_hora=a.responde_rapido,
             hace_seguimiento=a.seguimiento,
             publica_por_semana=a.posts,
+            canales_declarados=declarados,
         )
-    except ValueError as error:
+    except (ValueError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
-    web = inspeccionar(perfil.sitio_web) if perfil.sitio_web else None
-    plan = armar_plan(perfil, diagnosticar(perfil, web))
+    web = (
+        inspeccionar(
+            perfil.sitio_web,
+            nombre=perfil.nombre,
+            html=Path(a.html).read_text(encoding="utf-8") if a.html else None,
+        )
+        if perfil.sitio_web
+        else None
+    )
+    plan = armar_plan(perfil, diagnosticar(perfil, web, ficha))
     if a.ia:
         if not os.environ.get("ANTHROPIC_API_KEY"):
             print(
@@ -96,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
             from aeos.starter.diagnostico.modelo import ClaudeModelo
 
             plan = personalizar(plan, ClaudeModelo())
-    html = a_html(plan, web, llamado=a.llamado)
+    html = a_html(plan, web, llamado=a.llamado, ficha=ficha)
     salida = Path(a.salida)
     if salida.suffix.lower() == ".pdf":
         try:

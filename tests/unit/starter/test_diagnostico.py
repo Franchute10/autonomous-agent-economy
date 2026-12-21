@@ -88,13 +88,26 @@ def test_web_caida_es_brecha_alta_y_no_inventa_senales() -> None:
     web = inspeccionar(
         "https://caido.pe",
         fetcher=FetcherFalso(
+            FetchResult("https://caido.pe", "https://caido.pe", 503, 200, "", 0)
+        ),
+    )
+    assert not web.cargo and not web.senales and web.caida
+    brechas = diagnosticar(perfil(), web)
+    caida = next(b for b in brechas if b.id == "web-no-carga")
+    assert caida.prioridad is Prioridad.ALTA and "503" in caida.titulo
+
+
+def test_sin_respuesta_no_se_afirma_que_la_web_este_caida() -> None:
+    web = inspeccionar(
+        "https://caido.pe",
+        fetcher=FetcherFalso(
             FetchResult("https://caido.pe", error_code="CONNECTION_ERROR")
         ),
     )
-    assert not web.cargo and not web.senales
-    brechas = diagnosticar(perfil(), web)
-    caida = next(b for b in brechas if b.id == "web-no-carga")
-    assert caida.prioridad is Prioridad.ALTA
+    assert web.sin_revisar and not web.caida
+    ids = {b.id: b for b in diagnosticar(perfil(), web)}
+    assert "web-no-carga" not in ids
+    assert ids["web-sin-respuesta"].prioridad is Prioridad.MEDIA
 
 
 def test_reglas_declaradas_y_observadas() -> None:
@@ -376,3 +389,177 @@ def test_cli_genera_pdf_con_chrome(
     args += ["--producto", "Ortodoncia", "--cliente", "familias", "-o", str(salida)]
     assert main(args) == 0
     assert salida.read_bytes().startswith(b"%PDF")
+
+
+def _web(html: str, url: str = "https://negocio.pe", nombre: str | None = None):
+    return inspeccionar(
+        url,
+        fetcher=FetcherFalso(FetchResult(url, url, 200, 500, html, len(html))),
+        nombre=nombre,
+    )
+
+
+def test_no_dice_que_no_vende_por_whatsapp_si_la_web_lo_muestra() -> None:
+    web = _web(HTML_BUENO)
+    ids = [b.id for b in diagnosticar(perfil(canales=frozenset()), web)]
+    assert "sin-whatsapp" not in ids
+
+
+def test_sin_canales_declarados_no_se_afirma_que_falten() -> None:
+    p = perfil(canales=frozenset(), canales_declarados=False)
+    ids = [b.id for b in diagnosticar(p)]
+    assert "sin-whatsapp" not in ids and "sin-google-maps" not in ids
+
+
+def test_popup_de_login_en_tienda_no_bloquea_el_analisis() -> None:
+    relleno = "<p>Refrigeradora 300 litros, lavadora 18 kg y televisores. </p>" * 30
+    html = (
+        "<html><head><title>Tienda Rubí</title>"
+        "<meta name='viewport' content='width=device-width'></head><body>"
+        "<form class='popup'><input type='email'><input type='password' name='p'></form>"
+        f"<a href='/productos'>Productos</a>{relleno}"
+        "<a href='https://wa.me/51987654321'>WhatsApp</a></body></html>"
+    )
+    web = _web(html)
+    assert Senal.LOGIN not in web.senales
+    assert {Senal.MOVIL, Senal.WHATSAPP} <= web.senales
+
+
+def test_reconoce_direccion_y_horario_peruanos_sin_etiqueta() -> None:
+    html = (
+        "<html><head><title>Dental Sol</title></head><body>"
+        "<p>📍 Av. Próceres de la Independencia 2240, SJL</p>"
+        "<p>Lunes a Sábado de 9am a 8pm</p></body></html>"
+    )
+    web = _web(html)
+    assert {Senal.DIRECCION, Senal.HORARIO} <= web.senales
+
+
+def test_detecta_dominio_que_muestra_otro_sitio() -> None:
+    html = (
+        "<html><head><title>1win Perú: Casino y Apuestas Online</title></head>"
+        "<body><p>Casino</p></body></html>"
+    )
+    web = _web(html, nombre="Almacenes Sol")
+    assert Senal.AJENA in web.senales
+    brechas = diagnosticar(
+        perfil(canales=frozenset({Canal.WHATSAPP, Canal.GOOGLE_MAPS})), web
+    )
+    assert brechas[0].id == "web-ajena" and brechas[0].prioridad is Prioridad.ALTA
+    assert not any(b.id == "web-sin-whatsapp" for b in brechas)
+
+
+@pytest.mark.parametrize(
+    ("url", "nombre"),
+    [
+        ("https://linktr.ee/ferresol", "Linktree"),
+        ("https://www.instagram.com/ferresol/", "Instagram"),
+        ("https://www.tiktok.com/@ferresol", "TikTok"),
+        ("https://wa.link/abc123", "un enlace de WhatsApp"),
+    ],
+)
+def test_redes_y_paginas_de_enlaces_no_se_auditan_como_web(
+    url: str, nombre: str
+) -> None:
+    fetcher = FetcherFalso(FetchResult(url))
+    web = inspeccionar(url, fetcher=fetcher)
+    assert web.plataforma == nombre and not web.sin_revisar
+    p = perfil(canales=frozenset({Canal.WHATSAPP, Canal.GOOGLE_MAPS}))
+    ids = [b.id for b in diagnosticar(p, web)]
+    assert ids == ["sin-web-propia"]
+
+
+def test_boton_de_whatsapp_a_telefono_fijo() -> None:
+    web = _web(
+        "<html><body><a href='https://wa.me/5115709743'>WhatsApp</a></body></html>"
+    )
+    ids = [b.id for b in diagnosticar(perfil(), web)]
+    assert "whatsapp-a-fijo" in ids
+
+
+def test_ficha_de_maps_aporta_hallazgos_sin_web() -> None:
+    from aeos.starter.diagnostico import FichaMaps
+
+    ficha = FichaMaps.desde_dict(
+        {
+            "name": "Ferretería Sol",
+            "phone": "(01) 5709743",
+            "phone_e164": "+5115709743",
+            "rating": 3.6,
+            "review_count": 14,
+            "website": "https://business.google.com/u/0/create/new",
+            "opening_hours": [],
+        }
+    )
+    ids = [
+        b.id
+        for b in diagnosticar(
+            perfil(canales=frozenset(), canales_declarados=False), None, ficha
+        )
+    ]
+    for esperado in (
+        "maps-telefono-fijo",
+        "maps-enlace-roto",
+        "maps-nota-baja",
+        "maps-pocas-resenas",
+        "maps-sin-horario",
+    ):
+        assert esperado in ids
+    buena = FichaMaps.desde_dict(
+        {
+            "phone_e164": "+51998186179",
+            "rating": 4.8,
+            "review_count": 120,
+            "website": "https://sol.pe",
+        }
+    )
+    assert diagnosticar(perfil(), None, buena) == ()
+
+
+def test_cli_con_ficha_y_html_guardado(tmp_path: Path) -> None:
+    ficha = tmp_path / "ficha.json"
+    ficha.write_text(
+        '{"name": "Ferretería Sol", "phone": "998 186 179", "phone_e164": "+51998186179",'
+        ' "rating": 4.5, "review_count": 8, "website": "https://ferresol.pe"}',
+        encoding="utf-8",
+    )
+    portada = tmp_path / "portada.html"
+    portada.write_text(HTML_BUENO, encoding="utf-8")
+    salida = tmp_path / "plan.html"
+    codigo = main(
+        [
+            "--nombre",
+            "Ferretería Sol",
+            "--rubro",
+            "construccion",
+            "--ciudad",
+            "Lima",
+            "--producto",
+            "Materiales",
+            "--cliente",
+            "maestros de obra",
+            "--ficha",
+            str(ficha),
+            "--html",
+            str(portada),
+            "-o",
+            str(salida),
+        ]
+    )
+    assert codigo == 0
+    contenido = salida.read_text(encoding="utf-8")
+    assert "ficha de Google Maps" in contenido and "8 reseñas" in contenido
+    assert "No vendes por WhatsApp" not in contenido
+
+
+def test_detecta_widget_de_whatsapp_y_numero_escrito() -> None:
+    widget = _web("<html><body><div id='chaty-widget-0'></div></body></html>")
+    texto = _web("<html><body><p>Escríbenos al WhatsApp 990 209 871</p></body></html>")
+    assert Senal.WHATSAPP in widget.senales and Senal.WHATSAPP in texto.senales
+
+
+def test_copia_guardada_no_juzga_https_ni_velocidad() -> None:
+    web = inspeccionar("http://ferresol.pe", html=HTML_BUENO)
+    assert web.copia
+    ids = [b.id for b in diagnosticar(perfil(), web)]
+    assert "web-sin-https" not in ids and "web-lenta" not in ids

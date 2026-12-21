@@ -14,7 +14,8 @@ from html import escape
 from pathlib import Path
 
 from aeos.starter.diagnostico.diagnostico import Brecha, Prioridad
-from aeos.starter.diagnostico.inspeccion import InspeccionWeb
+from aeos.starter.diagnostico.inspeccion import InspeccionWeb, Senal
+from aeos.starter.diagnostico.maps import FichaMaps
 from aeos.starter.diagnostico.plan import PlanMarketing
 from aeos.starter.diagnostico.prompts import prompt_arreglo
 
@@ -42,6 +43,7 @@ def a_html(
     *,
     fecha: date | None = None,
     llamado: str | None = None,
+    ficha: FichaMaps | None = None,
 ) -> str:
     p = plan.perfil
     e = escape
@@ -54,6 +56,12 @@ def a_html(
 
     if web is None:
         estado_web = "No se revisó una web."
+    elif web.plataforma:
+        estado_web = f"Tu enlace lleva a {e(web.plataforma)}, así que no hay una web propia que revisar."
+    elif web.tiene(Senal.AJENA):
+        estado_web = f"Revisamos {e(web.url_final or web.url)} y muestra otro sitio, no tu negocio."
+    elif web.sin_revisar:
+        estado_web = f"Intentamos abrir {e(web.url)} y no obtuvimos respuesta."
     elif web.cargo:
         estado_web = f"Revisamos {e(web.url_final or web.url)} y cargó correctamente."
     else:
@@ -62,6 +70,13 @@ def a_html(
             f"({e(web.error or 'sin respuesta')})."
         )
 
+    if ficha is not None:
+        estado_web += " También revisamos tu ficha de Google Maps."
+    if not altas and brechas:
+        estado_web += (
+            " No encontramos problemas graves: este plan se enfoca en convertir más "
+            "consultas en ventas."
+        )
     hoy = (
         "".join(
             f"<li><b>{e(b.titulo)}.</b> {e(b.accion)} "
@@ -180,7 +195,7 @@ table,tbody,tr,td{{display:block;width:100%}}thead{{display:none}}tr{{padding:8p
 <p class="muted">Cópialos y completa lo que está entre corchetes.</p>
 <div class="grid">{mensajes}</div></div>
 {cta}
-<footer>Este diagnóstico usa lo que se observa en la portada de tu web y lo que nos contaste.{ia} No estima ventas ni garantiza resultados.</footer>
+<footer>Este diagnóstico usa lo que se observa en tu ficha de Google Maps, en la portada de tu web y lo que nos contaste.{ia} No estima ventas ni garantiza resultados.</footer>
 </main><script>
 document.querySelectorAll('.copiar').forEach(function(b){{b.addEventListener('click',function(){{
 var t=b.previousElementSibling.textContent;navigator.clipboard.writeText(t).then(function(){{b.textContent='Copiado';setTimeout(function(){{b.textContent='Copiar prompt'}},1500)}})}})}});

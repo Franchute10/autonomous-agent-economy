@@ -47,6 +47,9 @@ class Perfil:
     responde_en_menos_de_1_hora: bool | None = None
     hace_seguimiento: bool | None = None
     publica_por_semana: int | None = None
+    canales_declarados: bool = True
+    """False si el dueño no contó qué canales usa (p. ej., prospección en frío):
+    entonces no se afirma que le falte un canal; solo se reporta lo observado."""
 
     def __post_init__(self) -> None:
         for nombre in ("nombre", "ciudad", "producto_principal", "cliente_ideal"):
