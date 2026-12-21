@@ -30,6 +30,7 @@ _LOCALES = {
     Rubro.AUTOMOTRIZ,
     Rubro.EDUCACION,
     Rubro.COMERCIO,
+    Rubro.LOGISTICA,
 }
 _CON_CATALOGO = {
     Rubro.FERRETERIA,
@@ -160,7 +161,7 @@ def diagnosticar(
             )
         )
 
-    if ficha is not None:
+    if ficha is not None and ficha.encontrada:
         brechas.extend(_brechas_maps(perfil, ficha, web))
     if web is not None:
         brechas.extend(_brechas_web(perfil, web))
@@ -204,7 +205,7 @@ def _brechas_maps(
                 "Marketing",
             )
         )
-    elif not es_movil_pe(telefono):
+    elif _es_peruano(telefono) and not es_movil_pe(telefono):
         out.append(
             Brecha(
                 "maps-telefono-fijo",
@@ -247,7 +248,7 @@ def _brechas_maps(
                 "Marketing",
             )
         )
-    if ficha.nota is not None and ficha.resenas and ficha.nota < 4.0:
+    if ficha.nota is not None and (ficha.resenas or 0) >= 5 and ficha.nota < 4.0:
         out.append(
             Brecha(
                 "maps-nota-baja",
@@ -288,6 +289,13 @@ def _brechas_maps(
             )
         )
     return out
+
+
+def _es_peruano(telefono: str) -> bool:
+    """Número local ("(01) 570…", "998 …") o con +51; los extranjeros no se juzgan."""
+
+    t = telefono.strip()
+    return not t.startswith("+") or t.replace(" ", "").startswith("+51")
 
 
 def _brecha_plataforma(web: InspeccionWeb) -> Brecha:

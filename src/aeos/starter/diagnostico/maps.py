@@ -24,6 +24,12 @@ class FichaMaps:
     categorias: tuple[str, ...] = ()
     url: str | None = None
 
+    @property
+    def encontrada(self) -> bool:
+        """Hay una ficha real: sin nombre ni enlace no se afirma nada sobre ella."""
+
+        return bool(self.nombre or self.url)
+
     def __post_init__(self) -> None:
         if self.nota is not None and not 0 <= self.nota <= 5:
             raise ValueError("nota debe estar entre 0 y 5")

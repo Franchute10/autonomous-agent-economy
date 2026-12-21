@@ -483,6 +483,7 @@ def test_ficha_de_maps_aporta_hallazgos_sin_web() -> None:
     ficha = FichaMaps.desde_dict(
         {
             "name": "Ferretería Sol",
+            "maps_url": "https://maps.example/sol",
             "phone": "(01) 5709743",
             "phone_e164": "+5115709743",
             "rating": 3.6,
@@ -507,6 +508,7 @@ def test_ficha_de_maps_aporta_hallazgos_sin_web() -> None:
         assert esperado in ids
     buena = FichaMaps.desde_dict(
         {
+            "name": "Ferretería Sol",
             "phone_e164": "+51998186179",
             "rating": 4.8,
             "review_count": 120,
@@ -563,3 +565,28 @@ def test_copia_guardada_no_juzga_https_ni_velocidad() -> None:
     assert web.copia
     ids = [b.id for b in diagnosticar(perfil(), web)]
     assert "web-sin-https" not in ids and "web-lenta" not in ids
+
+
+def test_ficha_vacia_extranjera_o_con_pocas_resenas_no_exagera() -> None:
+    from aeos.starter.diagnostico import FichaMaps
+
+    p = perfil(canales=frozenset(), canales_declarados=False)
+    assert diagnosticar(p, None, FichaMaps.desde_dict({})) == ()
+    ids = [
+        b.id
+        for b in diagnosticar(
+            p,
+            None,
+            FichaMaps.desde_dict(
+                {
+                    "name": "Sol",
+                    "phone_e164": "+14155550100",
+                    "rating": 1.0,
+                    "review_count": 1,
+                    "website": "https://sol.pe",
+                }
+            ),
+        )
+    ]
+    assert "maps-telefono-fijo" not in ids and "maps-nota-baja" not in ids
+    assert "maps-pocas-resenas" in ids
